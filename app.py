@@ -23,6 +23,16 @@ import engine
 SCHEME_CODE = 148703
 
 # ----------------------------------------------------------------------
+# BRANDING / OUTBOUND LINKS — edit these in one place
+# ----------------------------------------------------------------------
+# TODO: replace with the exact Substack post URL for "The Multibagger Trap"
+SUBSTACK_URL = "https://divygandhi4978.substack.com/p/the-multibagger-trap-why-the-best"
+PORTFOLIO_URL = "https://withdivy.vercel.app"
+GITHUB_URL = "https://github.com/divygandhi4978"
+LINKEDIN_URL = "https://in.linkedin.com/in/divy-gandhi-9713b6284"
+EMAIL_URL = "mailto:divygandhi4978@gmail.com"
+
+# ----------------------------------------------------------------------
 # PAGE CONFIG + THEME
 # ----------------------------------------------------------------------
 
@@ -62,11 +72,26 @@ st.markdown(f"""
     }}
     .insight-box {{
         background-color: {CARD}; border: 1px solid {BORDER}; border-radius: 8px;
-        padding: 12px 16px; margin: 10px 0; color: {TEXT}; font-size: 14px;
+        padding: 12px 16px; margin: 10px 0; color: {TEXT}; font-size: 18px;
     }}
     .risk-card {{
         background-color: {CARD}; border: 1px solid {BORDER}; border-radius: 10px;
         padding: 14px 16px; height: 100%;
+    }}
+    .hero {{
+        background: linear-gradient(135deg, {CARD} 0%, #1B2540 55%, {ACCENT}26 100%);
+        border: 1px solid {BORDER}; border-radius: 16px;
+        padding: 26px 30px 20px 30px; margin-bottom: 18px;
+    }}
+    .hero-eyebrow {{
+        color: {ACCENT}; font-size: 12px; font-weight: 700; letter-spacing: 1.4px;
+        text-transform: uppercase; margin-bottom: 8px;
+    }}
+    .hero-title {{
+        color: {TEXT}; font-size: 36px; font-weight: 800; margin: 0 0 8px 0; line-height: 1.15;
+    }}
+    .hero-subtitle {{
+        color: {MUTED}; font-size: 15px; max-width: 680px; margin-bottom: 2px;
     }}
 </style>
 """, unsafe_allow_html=True)
@@ -107,11 +132,19 @@ def badge(text, tone):
 # ----------------------------------------------------------------------
 import requests
  
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=43200,show_spinner="Fetching live data from AMFI...! (may take up to 15 seconds)")
 def load_raw(scheme_code: int):
     # --- SWAP THIS BLOCK FOR THE REAL API CALL ---
-    
-    payload = requests.get(f"https://api.mfapi.in/mf/{scheme_code}").json()
+    try:
+        resp = requests.get(f"https://api.mfapi.in/mf/{scheme_code}", timeout=10)
+        resp.raise_for_status()
+        payload = resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        st.error(
+            f"Couldn't load live NAV data from api.mfapi.in for scheme {scheme_code} ({exc}). "
+            "The service may be down or rate-limiting — please retry in a moment."
+        )
+        st.stop()
     # payload = engine.generate_dummy_payload(scheme_code=scheme_code)
     # -----------------------------------------------
     return engine.parse_amfi_response(payload), engine.parse_meta(payload)
@@ -124,11 +157,21 @@ BENCHMARK_CODES = {
 }
  
  
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=43200,show_spinner="Loading benchmark indices... 📈")
 def load_benchmark_raw(scheme_code: int, ref_dates: pd.Series):
     profile = BENCHMARK_CODES[scheme_code]
     # --- SWAP THIS BLOCK FOR THE REAL API CALL ---
-    payload = requests.get(f"https://api.mfapi.in/mf/{scheme_code}").json()
+    # NOTE: double-check that scheme_code actually maps to a fund tracking this
+    # benchmark on mfapi.in — mfapi.in serves *mutual fund* NAVs, not raw index
+    # values, so 120620 / 120603 need to resolve to real Nifty50-tracker /
+    # bond-fund scheme codes for this comparison to be meaningful.
+    try:
+        resp = requests.get(f"https://api.mfapi.in/mf/{scheme_code}", timeout=10)
+        resp.raise_for_status()
+        payload = resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        st.warning(f"Couldn't load benchmark '{profile['name']}' (scheme {scheme_code}): {exc}. Skipping this line.")
+        return pd.DataFrame(columns=["date", "nav"])
     # payload = engine.generate_dummy_benchmark_payload(
     #     scheme_code, profile["name"], ref_dates,
     #     annual_return=profile["annual_return"], annual_vol=profile["annual_vol"], seed=profile["seed"],
@@ -137,7 +180,7 @@ def load_benchmark_raw(scheme_code: int, ref_dates: pd.Series):
     return engine.parse_amfi_response(payload)
  
 
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=43200,show_spinner="Crunching historical analytics and risk metrics... ⚙️")
 def compute_payload(df: pd.DataFrame, meta: dict, _key: str) -> dict:
     """_key forces recompute only when (scheme_code, latest_date, row_count) changes."""
     return engine.build_dashboard_payload(df, meta)
@@ -152,15 +195,42 @@ r = payload["risk"]
 m = payload["meta"]
 
 # ----------------------------------------------------------------------
-# HEADER
+# HEADER / HERO BANNER
 # ----------------------------------------------------------------------
+st.title("NIFTY 200 Momentum 30 Index")
 
-# st.markdown("## ⚡ Momentum Analytics")
-st.markdown("# NIFTY 200 Momentum 30 Index ")
-st.caption(
-    f"Comprehensive performance, drawdown, rolling return and risk analytics • "
-    f"Data through {h['as_of_date']}"
+st.write(
+    f"""
+Comprehensive performance, drawdown, rolling-return and risk analytics supporting
+the thesis that systematic momentum investing can outperform concentrated stock
+picking.
+
+**Data Through:** {h['as_of_date']}
+"""
 )
+
+st.markdown("""
+<style>
+div.stButton > button,
+a[data-testid="stLinkButton"] {
+    background-color: #5B8CFF !important;
+    color: white !important;
+    border: none !important;
+    border-radius: 8px !important;
+}
+
+a[data-testid="stLinkButton"]:hover {
+    background-color: #4A7AF5 !important;
+}
+</style>
+""", unsafe_allow_html=True)
+st.link_button(
+    "📖 Read Full Thesis",
+    SUBSTACK_URL,
+    use_container_width=True,
+)
+
+st.divider()
 # ----------------------------------------------------------------------
 # HERO STRIP
 # ----------------------------------------------------------------------
@@ -188,6 +258,7 @@ for col, (label, info) in zip(tcols, tr.items()):
     col.metric(f"{label} Return{suffix}", pct(info["cagr"]),
                help=f"Window: {info['start_date']} → {h['as_of_date']}")
 
+
 # ----------------------------------------------------------------------
 # SECTION 1 — NAV GROWTH (scaled)
 # ----------------------------------------------------------------------
@@ -205,15 +276,15 @@ comparison = engine.build_comparison_series(df_raw, benchmark_dfs)
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=comparison["date"], y=comparison["Fund"], mode="lines",
                           line=dict(color=ACCENT, width=2.5), fill="tozeroy",
-                          fillcolor="rgba(59,130,246,0.08)", name="This Fund"))
+                          fillcolor="rgba(59,130,246,0.08)", name="Nifty200Momentum30"))
 bench_colors = {"Nifty 50": WARNING, "Average Bond": MUTED}
 for name in benchmark_dfs:
     fig.add_trace(go.Scatter(x=comparison["date"], y=comparison[name], mode="lines",
                               line=dict(color=bench_colors.get(name, "#888"), width=1.5, dash="dot"),
                               name=name))
 st.plotly_chart(plotly_theme(fig), use_container_width=True)
-st.caption("Benchmarks are dummy series for this reference build (same swap-in pattern as the main fund's load_raw). "
-           "Replace load_benchmark_raw() with the real mfapi.in call for scheme codes 120620 / 120603 to go live.")
+# st.caption("Benchmarks are dummy series for this reference build (same swap-in pattern as the main fund's load_raw). "
+#            "Replace load_benchmark_raw() with the real mfapi.in call for scheme codes 120620 / 120603 to go live.")
  
 # ----------------------------------------------------------------------
 # SECTION 2 — UNDERWATER CHART
@@ -539,20 +610,6 @@ if len(active_scenarios) > 1:
             "periods all overlap the fund's one major drawdown episode to date."
         )
 
-# ----------------------------------------------------------------------
-# SECTION 9 — DISTRIBUTION STATS (small table, not a full section)
-# ----------------------------------------------------------------------
-
-with st.expander("Distribution stats (skew, kurtosis, VaR/CVaR)"):
-    ds = payload["distribution"]["other_stats"]
-    ds_df = pd.DataFrame([{
-        "Skew": round(ds["skew"], 2),
-        "Kurtosis": round(ds["kurtosis"], 2),
-        "Daily VaR (95%)": pct(ds["daily_var_95"], 2),
-        "Daily CVaR (95%)": pct(ds["daily_cvar_95"], 2),
-    }])
-    st.dataframe(ds_df, use_container_width=True, hide_index=True)
-
 
 # ----------------------------------------------------------------------
 # FOOTER
@@ -584,12 +641,28 @@ st.caption(
     "ISIN: INF789F1AUT5"
 )
 
+st.markdown("#### Continue the Research")
+st.caption(
+    "This dashboard summarizes the quantitative evidence. "
+    "The complete thesis explains the methodology, assumptions, limitations, "
+    "and why systematic momentum can outperform concentrated stock picking."
+)
+
+st.link_button(
+    "Read 'The Multibagger Trap' on Substack →",
+    SUBSTACK_URL,
+    type="primary",
+    use_container_width=True,
+)
+
+st.divider()
+
 with st.container(border=True):
     st.markdown("### 👨‍💻 Dashboard Builder")
-    st.markdown("""
+    st.markdown(f"""
     **Divy Gandhi**  
     
-    🌐 [Portfolio](https://withdivy.vercel.app) • 💻 [GitHub](https://github.com/divygandhi4978) • 💼 [LinkedIn](https://in.linkedin.com/in/divy-gandhi-9713b6284) • 📧 [Email Me](mailto:divygandhi4978@gmail.com)
+    🌐 [Portfolio]({PORTFOLIO_URL}) • 💻 [GitHub]({GITHUB_URL}) • 💼 [LinkedIn]({LINKEDIN_URL}) • 📖 [Substack]({SUBSTACK_URL}) • 📧 [Email Me]({EMAIL_URL})
     """)
     
     
