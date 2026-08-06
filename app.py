@@ -55,7 +55,10 @@ MUTED = "#9BA7C0"
 
 TONE_COLOR = {"positive": POSITIVE, "warning": WARNING, "negative": NEGATIVE, "muted": MUTED}
 
+# NOTE: mobile refinements live in the @media blocks at the bottom of this
+# stylesheet — desktop styles above are unchanged.
 st.markdown(f"""
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <style>
     .stApp {{ background-color: {BG}; }}
     div[data-testid="stMetric"] {{
@@ -96,6 +99,36 @@ st.markdown(f"""
     }}
     .hero-subtitle {{
         color: {MUTED}; font-size: 15px; max-width: 680px; margin-bottom: 2px;
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* MOBILE REFINEMENTS — tighter spacing & type scale under 768px  */
+    /* ------------------------------------------------------------- */
+    @media (max-width: 768px) {{
+        .block-container {{
+            padding-left: 1rem !important;
+            padding-right: 1rem !important;
+            padding-top: 1.2rem !important;
+        }}
+        div[data-testid="stMetric"] {{
+            padding: 10px 12px;
+        }}
+        div[data-testid="stMetricValue"] {{
+            font-size: 22px !important;
+        }}
+        div[data-testid="stMetricLabel"] {{ font-size: 12px; }}
+        h1 {{ font-size: 26px !important; }}
+        .section-header {{ font-size: 17px; margin-top: 22px; }}
+        .section-sub {{ font-size: 12px; padding-left: 10px; }}
+        .insight-box {{ font-size: 15px; padding: 10px 12px; }}
+        .risk-card {{ padding: 10px 12px; }}
+        .risk-card div[style*="font-size:26px"] {{ font-size: 20px !important; }}
+        .hero {{ padding: 18px 18px 14px 18px; border-radius: 12px; }}
+        .hero-title {{ font-size: 24px !important; }}
+        .hero-subtitle {{ font-size: 13px; }}
+        .badge {{ font-size: 11px; padding: 2px 8px; }}
+        /* Give Plotly charts a bit more breathing room edge-to-edge */
+        div[data-testid="stPlotlyChart"] {{ margin-left: -4px; margin-right: -4px; }}
     }}
 </style>
 """, unsafe_allow_html=True)
@@ -264,6 +297,8 @@ if is_default_scheme:
         use_container_width=True,
     )
     
+st.caption("To analyze any AMFI-listed mutual fund or index replica, open the **Fund Selector** in the sidebar and enter its AMFI scheme code.")
+
 st.divider()
 # ----------------------------------------------------------------------
 # HERO STRIP
@@ -316,6 +351,7 @@ for name in benchmark_dfs:
     fig.add_trace(go.Scatter(x=comparison["date"], y=comparison[name], mode="lines",
                               line=dict(color=bench_colors.get(name, "#888"), width=1.5, dash="dot"),
                               name=name))
+fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0))
 st.plotly_chart(plotly_theme(fig), use_container_width=True)
 # st.caption("Benchmarks are dummy series for this reference build (same swap-in pattern as the main fund's load_raw). "
 #            "Replace load_benchmark_raw() with the real mfapi.in call for scheme codes 120620 / 120603 to go live.")
