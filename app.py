@@ -598,12 +598,11 @@ for col, key_ in zip(risk_cols, ["volatility", "sortino", "calmar", "ulcer_index
             <div style="color:{MUTED}; font-size:12px; margin-top:6px;">{info['explainer']}</div>
         </div>
         """, unsafe_allow_html=True)
-
 # ----------------------------------------------------------------------
 # SECTION 8 — SCENARIO ENGINE (dynamic)
 # ----------------------------------------------------------------------
 
-st.markdown('<div class="section-header">Scenario Engine — what-if analysis</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-header">Scenario Engine — what-if analysis with respect to latest value</div>', unsafe_allow_html=True)
 st.markdown('<div class="section-sub">Entry points detected from the live data each run — not hardcoded dates</div>',
             unsafe_allow_html=True)
 
@@ -617,19 +616,51 @@ scenario_meta = {
 }
 
 active_scenarios = {k: v for k, v in payload["scenarios"].items() if v is not None}
-sc_cols = st.columns(min(3, len(active_scenarios)) or 1)
 
-for i, (key_, sc) in enumerate(active_scenarios.items()):
-    label, desc = scenario_meta.get(key_, (key_, ""))
-    col = sc_cols[i % len(sc_cols)]
-    with col:
-        st.markdown(f"**{label}**")
-        st.caption(f"{desc}  \nEntry: {sc['entry_date']} @ ₹{sc['entry_nav']} · held {sc['years_held']} yrs")
-        st.metric("Invested", rupee(sc["invested"]))
-        st.metric("Current Value", rupee(sc["current_value"]),
-                   delta=f"{sc['return_pct']}% total  ·  {pct(sc['cagr'])} CAGR")
+if active_scenarios:
+    labels, invested_vals, current_vals = [], [], []
+    hover_texts = []
+
+    for key_, sc in active_scenarios.items():
+        label, desc = scenario_meta.get(key_, (key_, ""))
+        labels.append(label)
+        invested_vals.append(sc["invested"])
+        current_vals.append(sc["current_value"])
+
         dd_txt = f"{sc['max_drawdown_in_window_pct']}%" if sc["max_drawdown_in_window_pct"] is not None else "—"
-        st.metric("Worst Drawdown Since Entry", dd_txt)
+        hover_texts.append(
+            f"<b>{label}</b><br>"
+            f"{desc}<br><br>"
+            f"Entry: {sc['entry_date']} @ ₹{sc['entry_nav']}<br>"
+            f"Held: {sc['years_held']} yrs<br>"
+            f"Invested: {rupee(sc['invested'])}<br>"
+            f"Current Value: {rupee(sc['current_value'])}<br>"
+            f"Total Return: {sc['return_pct']}%<br>"
+            f"CAGR: {pct(sc['cagr'])}<br>"
+            f"Worst Drawdown Since Entry: {dd_txt}"
+        )
+
+    fig = go.Figure()
+    fig.add_trace(go.Bar(
+        x=labels, y=invested_vals,
+        name="Invested (₹)",
+        marker_color=MUTED,
+        hovertext=hover_texts,
+        hoverinfo="text",
+    ))
+    fig.add_trace(go.Bar(
+        x=labels, y=current_vals,
+        name="Current Value (₹)",
+        marker_color=ACCENT,
+        text=[rupee(v) for v in current_vals],
+        textposition="outside",
+        hovertext=hover_texts,
+        hoverinfo="text",
+    ))
+    fig.update_layout(barmode="group", yaxis_title="₹")
+    st.plotly_chart(plotly_theme(fig, height=420), use_container_width=True)
+else:
+    st.info("No scenarios available for the current fund history.")
 
 skipped = [scenario_meta.get(k, (k,))[0] for k, v in payload["scenarios"].items() if v is None]
 if skipped:
@@ -643,7 +674,6 @@ if len(active_scenarios) > 1:
             "Note: several scenarios show the same worst-drawdown figure because their holding "
             "periods all overlap the fund's one major drawdown episode to date."
         )
-
 
 # ----------------------------------------------------------------------
 # FOOTER
