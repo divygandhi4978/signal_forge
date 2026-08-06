@@ -34,6 +34,8 @@ def parse_meta(payload: dict) -> dict:
         "scheme_name": m.get("scheme_name"),
         "fund_house": m.get("fund_house"),
         "scheme_category": m.get("scheme_category"),
+        "scheme_type": m.get("scheme_type"),
+        "isin_growth": m.get("isin_growth"),
     }
 
 

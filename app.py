@@ -5,9 +5,8 @@ Run:  streamlit run app.py
 
 Reference build using synthetic NAV data (engine.generate_dummy_payload) so
 you can see the full dashboard render before wiring the real AMFI API.
-There is deliberately NO scheme-code input box — this is meant to run
-against a fixed, live-updating data source. Change SCHEME_CODE below, or
-wire it to your own ingestion pipeline in load_data().
+The scheme code now defaults to DEFAULT_SCHEME_CODE below, but can be
+changed live from the sidebar — no code edits required to switch funds.
 """
 
 import streamlit as st
@@ -19,8 +18,12 @@ import os
 
 import engine
 
-# Change this to switch funds — no user-facing input, per design.
-SCHEME_CODE = 148703
+# Default fund shown on first load — change this to switch the default.
+# NIFTY200MOMMENTUM30
+DEFAULT_SCHEME_CODE = 148703
+
+# HDFC FLEXI
+# DEFAULT_SCHEME_CODE = 118955
 
 # ----------------------------------------------------------------------
 # BRANDING / OUTBOUND LINKS — edit these in one place
@@ -31,13 +34,14 @@ PORTFOLIO_URL = "https://withdivy.vercel.app"
 GITHUB_URL = "https://github.com/divygandhi4978"
 LINKEDIN_URL = "https://in.linkedin.com/in/divy-gandhi-9713b6284"
 EMAIL_URL = "mailto:divygandhi4978@gmail.com"
+AMFI_NAV_LIST_URL = "https://portal.amfiindia.com/spages/NAVAll.txt"
 
 # ----------------------------------------------------------------------
 # PAGE CONFIG + THEME
 # ----------------------------------------------------------------------
 
 PAGE_ICON = "assets/logo.png" if os.path.exists("assets/logo.png") else "📊"
-st.set_page_config(page_title="NIFTY200Momentum30Index | by Divy Gandhi", page_icon=PAGE_ICON, layout="wide")
+st.set_page_config(page_title="Mutual Fund Analytics | by Divy Gandhi", page_icon=PAGE_ICON, layout="wide")
 
 BG = "#0A0F1E"
 CARD = "#141B2D"
@@ -123,9 +127,36 @@ def badge(text, tone):
     return f'<span class="badge" style="background-color:{color}22; color:{color};">{text}</span>'
 
 
+
 # ----------------------------------------------------------------------
-# DATA LOADING (cached — recomputes only when new NAV actually lands)
+# SIDEBAR — CHANGE AMFI SCHEME CODE (navigation bar)
 # ----------------------------------------------------------------------
+with st.sidebar:
+    st.markdown("### ⚙️ Fund Selector")
+    st.caption("This dashboard can run against any AMFI-listed mutual fund scheme code.")
+    st.link_button(
+        "🔗 Find your Scheme Code (AMFI NAVAll.txt)",
+        AMFI_NAV_LIST_URL,
+        use_container_width=True,
+    )
+    st.caption("Open the link above, search (Ctrl/Cmd+F) for the fund name, and copy the number in the first column.")
+
+    if "scheme_code" not in st.session_state:
+        st.session_state["scheme_code"] = DEFAULT_SCHEME_CODE
+
+    scheme_code_input = st.text_input(
+        "AMFI Scheme Code",
+        value=str(st.session_state["scheme_code"]),
+    )
+    if st.button("Load Fund", use_container_width=True):
+        cleaned = scheme_code_input.strip()
+        if cleaned.isdigit():
+            st.session_state["scheme_code"] = int(cleaned)
+            st.rerun()
+        else:
+            st.error("Please enter a valid numeric scheme code.")
+
+SCHEME_CODE = st.session_state["scheme_code"]
 
 # ----------------------------------------------------------------------
 # DATA LOADING (cached — recomputes only when new NAV actually lands)
@@ -194,16 +225,17 @@ h = payload["headline"]
 r = payload["risk"]
 m = payload["meta"]
 
+# Dynamic naming — derived from whatever fund is currently loaded.
+fund_display_name = m.get("scheme_name") or f"Scheme {SCHEME_CODE}"
+is_default_scheme = SCHEME_CODE == DEFAULT_SCHEME_CODE          # NEW
 # ----------------------------------------------------------------------
 # HEADER / HERO BANNER
 # ----------------------------------------------------------------------
-st.title("NIFTY 200 Momentum 30 Index")
+st.title("NIFTY 200 Momentum 30" if is_default_scheme else fund_display_name)
 
 st.write(
     f"""
-Comprehensive performance, drawdown, rolling-return and risk analytics supporting
-the thesis that systematic momentum investing can outperform concentrated stock
-picking.
+Comprehensive performance, drawdown, rolling-return and risk analytics for **{fund_display_name}**.
 
 **Data Through:** {h['as_of_date']}
 """
@@ -224,12 +256,14 @@ a[data-testid="stLinkButton"]:hover {
 }
 </style>
 """, unsafe_allow_html=True)
-st.link_button(
-    "📖 Read Full Thesis",
-    SUBSTACK_URL,
-    use_container_width=True,
-)
 
+if is_default_scheme:
+    st.link_button(
+        "📖 Read Full Thesis",
+        SUBSTACK_URL,
+        use_container_width=True,
+    )
+    
 st.divider()
 # ----------------------------------------------------------------------
 # HERO STRIP
@@ -276,7 +310,7 @@ comparison = engine.build_comparison_series(df_raw, benchmark_dfs)
 fig = go.Figure()
 fig.add_trace(go.Scatter(x=comparison["date"], y=comparison["Fund"], mode="lines",
                           line=dict(color=ACCENT, width=2.5), fill="tozeroy",
-                          fillcolor="rgba(59,130,246,0.08)", name="Nifty200Momentum30"))
+                          fillcolor="rgba(59,130,246,0.08)", name=fund_display_name))
 bench_colors = {"Nifty 50": WARNING, "Average Bond": MUTED}
 for name in benchmark_dfs:
     fig.add_trace(go.Scatter(x=comparison["date"], y=comparison[name], mode="lines",
@@ -628,17 +662,16 @@ st.markdown(f"""
 st.markdown("##### Reference Fund")
 
 st.caption(
-    "Analytics are based on the AMFI daily NAV history of the reference fund representing the "
-    "NIFTY 200 Momentum 30 Index."
+    f"Analytics are based on the AMFI daily NAV history of {fund_display_name}."
 )
 
 st.caption(
-    "FUND: UTI NIFTY 200 MOMENTUM 30 INDEX FUND – DIRECT PLAN – GROWTH OPTION  •  "
-    "AMC: UTI MUTUAL FUND  •  "
-    "CATEGORY: INDEX FUND  •  "
-    "TYPE: OPEN ENDED SCHEME  •  "
-    "SCHEME CODE: 148703  •  "
-    "ISIN: INF789F1AUT5"
+    f"FUND: {(m.get('scheme_name') or '—').upper()}  •  "
+    f"AMC: {(m.get('fund_house') or '—').upper()}  •  "
+    f"CATEGORY: {(m.get('scheme_category') or '—').upper()}  •  "
+    f"TYPE: {(m.get('scheme_type') or '—').upper()}  •  "
+    f"SCHEME CODE: {m.get('scheme_code') or SCHEME_CODE}  •  "
+    f"ISIN: {m.get('isin_growth') or '—'}"
 )
 
 st.markdown("#### Continue the Research")
