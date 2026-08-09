@@ -605,7 +605,95 @@ def build_scenarios(df: pd.DataFrame) -> dict:
 
     return scenarios
 
+# ----------------------------------------------------------------------
+# 9B. CUSTOM DATE-RANGE RETURNS — user-picked start/end (Lumpsum + SIP)
+# ----------------------------------------------------------------------
 
+def custom_lumpsum_return(df: pd.DataFrame, start_date, end_date, amount: float = 100000) -> dict:
+    """
+    Lumpsum invested on `start_date`, valued on `end_date` — both user-chosen.
+    Clamps to [inception, latest] so a picked date outside actual NAV history
+    never breaks the calc. Reuses lumpsum_scenario() for the core math and
+    adds a day-by-day value_path for charting.
+    """
+    start_date = pd.Timestamp(start_date)
+    end_date = pd.Timestamp(end_date)
+    inception = df["date"].iloc[0]
+    latest = df["date"].iloc[-1]
+
+    start_date = max(start_date, inception)
+    end_date = min(end_date, latest)
+    if end_date <= start_date:
+        return {"available": False, "reason": "End date must be after start date (and within the fund's NAV history)."}
+
+    result = lumpsum_scenario(df, invest_date=start_date, amount=amount, as_of=end_date)
+
+    entry_date = pd.Timestamp(result["entry_date"])
+    window = df[(df["date"] >= entry_date) & (df["date"] <= end_date)][["date", "nav"]].copy()
+    units = amount / result["entry_nav"]
+    window["value"] = window["nav"] * units
+
+    result["available"] = True
+    result["value_path"] = window[["date", "value"]]
+    return result
+
+
+def custom_sip_return(df: pd.DataFrame, start_date, end_date, monthly_amount: float = 10000) -> dict:
+    """
+    Simulates a monthly SIP over an arbitrary user-chosen [start_date, end_date]
+    window (not a fixed 3Y/5Y roll like the rolling_sip_xirr distribution).
+    Each installment snaps to the nearest available trading day on/after its
+    due date. Returns XIRR, totals, and a cumulative value_path for charting.
+    """
+    df_idx = df.set_index("date")
+    inception, latest = df["date"].iloc[0], df["date"].iloc[-1]
+    start_date = max(pd.Timestamp(start_date), inception)
+    end_date = min(pd.Timestamp(end_date), latest)
+
+    sip_dates = pd.date_range(start_date, end_date, freq="MS")
+    if len(sip_dates) == 0:
+        sip_dates = pd.DatetimeIndex([start_date])
+
+    units_by_date, cashflows = {}, []
+    for d in sip_dates:
+        pos = df_idx.index.searchsorted(d)
+        if pos >= len(df_idx):
+            continue
+        actual_date = df_idx.index[pos]
+        nav_val = df_idx["nav"].iloc[pos]
+        units_by_date[actual_date] = units_by_date.get(actual_date, 0) + monthly_amount / nav_val
+        cashflows.append((actual_date, -monthly_amount))
+
+    total_units = sum(units_by_date.values())
+    total_invested = len(cashflows) * monthly_amount
+    if total_units == 0:
+        return {"available": False, "reason": "No valid SIP installments fall inside this date range."}
+
+    end_pos = min(df_idx.index.searchsorted(end_date), len(df_idx) - 1)
+    final_nav, final_date = df_idx["nav"].iloc[end_pos], df_idx.index[end_pos]
+    final_value = total_units * final_nav
+    rate = xirr(cashflows + [(final_date, final_value)])
+
+    first_sip_date = min(units_by_date)
+    path = df[(df["date"] >= first_sip_date) & (df["date"] <= final_date)][["date", "nav"]].copy()
+    running_units, values = 0.0, []
+    for _, row in path.iterrows():
+        running_units += units_by_date.get(row["date"], 0)
+        values.append(running_units * row["nav"])
+    path["value"] = values
+
+    return {
+        "available": True,
+        "start_date": first_sip_date.date(),
+        "end_date": final_date.date(),
+        "installments": len(cashflows),
+        "total_invested": round(total_invested, 0),
+        "final_value": round(final_value, 0),
+        "xirr": rate,
+        "absolute_return_pct": round((final_value / total_invested - 1) * 100, 2),
+        "value_path": path[["date", "value"]],
+    }
+    
 # ----------------------------------------------------------------------
 # 10. OUTPUT CONTRACT
 # ----------------------------------------------------------------------

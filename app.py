@@ -710,7 +710,85 @@ if len(active_scenarios) > 1:
             "Note: several scenarios show the same worst-drawdown figure because their holding "
             "periods all overlap the fund's one major drawdown episode to date."
         )
+# ----------------------------------------------------------------------
+# SECTION 9 — CUSTOM DATE-RANGE RETURN CALCULATOR
+# ----------------------------------------------------------------------
 
+st.markdown('<div class="section-header">Return Calculator — pick your own dates</div>', unsafe_allow_html=True)
+st.markdown('<div class="section-sub">Approximate Lumpsum or SIP returns for any window inside this fund\'s NAV history</div>',
+            unsafe_allow_html=True)
+
+calc_inception = h["inception_date"]
+calc_latest = h["as_of_date"]
+
+cc1, cc2, cc3 = st.columns([1, 1, 1])
+with cc1:
+    calc_mode = st.radio("Investment type", ["Lumpsum", "SIP"], horizontal=True, key="calc_mode")
+with cc2:
+    calc_start = st.date_input(
+        "Start date", value=calc_inception,
+        min_value=calc_inception, max_value=calc_latest, key="calc_start",
+    )
+with cc3:
+    calc_end = st.date_input(
+        "End date", value=calc_latest,
+        min_value=calc_inception, max_value=calc_latest, key="calc_end",
+    )
+
+calc_amount = st.number_input(
+    "Lumpsum amount (₹)" if calc_mode == "Lumpsum" else "Monthly SIP amount (₹)",
+    min_value=500, value=100000 if calc_mode == "Lumpsum" else 10000, step=500,
+)
+
+if calc_start >= calc_end:
+    st.warning("Start date must be before end date.")
+else:
+    if calc_mode == "Lumpsum":
+        calc_result = engine.custom_lumpsum_return(
+            df_raw, pd.Timestamp(calc_start), pd.Timestamp(calc_end), amount=calc_amount,
+        )
+    else:
+        calc_result = engine.custom_sip_return(
+            df_raw, pd.Timestamp(calc_start), pd.Timestamp(calc_end), monthly_amount=calc_amount,
+        )
+
+    if not calc_result.get("available", True):
+        st.info(calc_result["reason"])
+    else:
+        if calc_mode == "Lumpsum":
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Invested", rupee(calc_result["invested"]))
+            k2.metric("Current Value", rupee(calc_result["current_value"]))
+            k3.metric("CAGR", pct(calc_result["cagr"]))
+            k4.metric("Absolute Return", f"{calc_result['return_pct']:+.2f}%")
+            st.caption(
+                f"Entry snapped to nearest available NAV date: **{calc_result['entry_date']}** "
+                f"@ ₹{calc_result['entry_nav']} · held **{calc_result['years_held']} yrs**"
+                + (f" · worst drawdown in window: **{calc_result['max_drawdown_in_window_pct']}%**"
+                   if calc_result["max_drawdown_in_window_pct"] is not None else "")
+            )
+        else:
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Total Invested", rupee(calc_result["total_invested"]))
+            k2.metric("Current Value", rupee(calc_result["final_value"]))
+            k3.metric("XIRR", pct(calc_result["xirr"]))
+            k4.metric("Absolute Return", f"{calc_result['absolute_return_pct']:+.2f}%")
+            st.caption(
+                f"{calc_result['installments']} monthly installments from "
+                f"**{calc_result['start_date']}** to **{calc_result['end_date']}** "
+                "(each snapped to the nearest available NAV date)"
+            )
+
+        vp = calc_result["value_path"]
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=vp["date"], y=vp["value"], mode="lines",
+            line=dict(color=POSITIVE, width=2.5), fill="tozeroy",
+            fillcolor="rgba(41,204,122,0.08)", name="Portfolio Value",
+        ))
+        fig.update_yaxes(title="Value (₹)")
+        st.plotly_chart(plotly_theme(fig, height=320), use_container_width=True)
+        
 # ----------------------------------------------------------------------
 # FOOTER
 # ----------------------------------------------------------------------
