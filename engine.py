@@ -694,6 +694,58 @@ def custom_sip_return(df: pd.DataFrame, start_date, end_date, monthly_amount: fl
         "value_path": path[["date", "value"]],
     }
     
+    
+
+# ----------------------------------------------------------------------
+# NIFTY200 MOMENTUM 30 — Live Constituent Weights (smart-investing.in)
+# ----------------------------------------------------------------------
+import io
+import requests
+import pandas as pd
+
+SMART_INVESTING_URL = "https://www.smart-investing.in/indices-bse-nse.php?index=NFTY200MOM30"
+
+
+def fetch_index_weights(url: str = SMART_INVESTING_URL) -> pd.DataFrame:
+    """
+    Scrapes the 'Index Components by Weightage' table (Table 1 on the page).
+    Returns columns: ['company', 'weight_pct'], sorted descending by weight.
+    Raises RuntimeError with a clear message if the table can't be found —
+    caller should catch this and degrade gracefully rather than crash the app.
+    """
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; signal_forge/1.0)"}
+    resp = requests.get(url, headers=headers, timeout=15)
+    resp.raise_for_status()
+
+    try:
+        tables = pd.read_html(io.StringIO(resp.text))
+    except ValueError as exc:
+        raise RuntimeError(f"No tables found on page: {exc}")
+
+    # The page has THREE weightage tables (Components, Sectors, Industries).
+    # The one we want is the only one with a 'Company' column.
+    target = None
+    for t in tables:
+        cols = [str(c).strip() for c in t.columns]
+        if any("Company" in c for c in cols) and any("Weightage" in c for c in cols):
+            target = t
+            break
+
+    if target is None:
+        raise RuntimeError("Could not locate the weightage-by-company table on the page.")
+
+    weight_col = next(c for c in target.columns if "Weightage" in str(c))
+    company_col = next(c for c in target.columns if "Company" in str(c))
+
+    out = target[[company_col, weight_col]].copy()
+    out.columns = ["company", "weight_pct"]
+    out["company"] = out["company"].astype(str).str.strip()
+    out["weight_pct"] = (
+        out["weight_pct"].astype(str).str.replace("%", "", regex=False).str.strip().astype(float)
+    )
+    out = out.dropna(subset=["weight_pct"]).sort_values("weight_pct", ascending=False).reset_index(drop=True)
+    return out
+
 # ----------------------------------------------------------------------
 # 10. OUTPUT CONTRACT
 # ----------------------------------------------------------------------

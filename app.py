@@ -710,6 +710,166 @@ if len(active_scenarios) > 1:
             "Note: several scenarios show the same worst-drawdown figure because their holding "
             "periods all overlap the fund's one major drawdown episode to date."
         )
+        
+        
+# ----------------------------------------------------------------------
+# SECTION — LIVE CONSTITUENT WEIGHTS (NIFTY200 Momentum 30 only)
+# ----------------------------------------------------------------------
+
+if is_default_scheme:
+    st.markdown('<div class="section-header">Index Constituents — Live Weightage</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-sub">Top 30 stocks by weight, scraped live from smart-investing.in — '
+        'approximated from current free-float market cap, not NSE\'s official factor-tilt weights</div>',
+        unsafe_allow_html=True,
+    )
+
+    @st.cache_data(ttl=43200, show_spinner="Fetching live index weights...")
+    def load_index_weights():
+        return engine.fetch_index_weights()
+
+    # --- Theme-native colour helpers: every colour used below is derived from
+    # ACCENT / MUTED / BORDER — nothing outside the dashboard's own palette ---
+    def _hex_to_rgb(h):
+        h = h.lstrip("#")
+        return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+
+    def _rgb_to_hex(rgb):
+        return "#{:02X}{:02X}{:02X}".format(*[max(0, min(255, round(c))) for c in rgb])
+
+    def _lerp_gradient(anchors, n):
+        anchors_rgb = [_hex_to_rgb(a) for a in anchors]
+        segments = len(anchors_rgb) - 1
+        out = []
+        for i in range(n):
+            t = i / max(n - 1, 1) * segments
+            seg = min(int(t), segments - 1)
+            local_t = t - seg
+            c0, c1 = anchors_rgb[seg], anchors_rgb[seg + 1]
+            rgb = tuple(c0[k] + (c1[k] - c0[k]) * local_t for k in range(3))
+            out.append(_rgb_to_hex(rgb))
+        return out
+
+    def _contrast_text(hex_color):
+        r, g, b = _hex_to_rgb(hex_color)
+        luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+        return "#0A0F1E" if luminance > 0.6 else "#F5F8FF"
+
+    try:
+        weights_df = load_index_weights().reset_index(drop=True)
+        n_stocks = len(weights_df)
+        weights_df["rank"] = weights_df.index + 1
+
+        # Single continuous gradient across ALL 30 stocks — brightest brand-accent
+        # for #1, fading through periwinkle and slate to the theme's own border
+        # colour by #30. Rank is legible from colour alone; every visual in this
+        # section (treemap, table bars, donut) reuses this exact mapping.
+        weights_df["color"] = _lerp_gradient([ACCENT, "#8FA8E8", MUTED, BORDER], n_stocks)
+        weights_df["text_color"] = weights_df["color"].apply(_contrast_text)
+
+        BOLD_CUTOFF = min(5, n_stocks)  # top 5 get bolder, larger type — typographic hierarchy
+
+        top5 = weights_df.head(5)
+        st.markdown(
+            f'<div class="insight-box" style="margin-top:6px; font-size:15px;">'
+            f"Top 5 holdings — <b>{', '.join(top5['company'].str.title())}</b> — account for "
+            f"<b style=\"color:{ACCENT}\">{top5['weight_pct'].sum():.1f}%</b> of the index."
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+        tab_tree, tab_table = st.tabs(["Treemap", "Ranked Table"])
+
+        # ------------------------------------------------------------
+        # TAB 1 — TREEMAP
+        # ------------------------------------------------------------
+        with tab_tree:
+            tree_df = weights_df.copy()
+            tree_df["short_name"] = tree_df["company"].str.split().str[0].str.title()
+            tree_df["font_size"] = [15] * BOLD_CUTOFF + [11] * (n_stocks - BOLD_CUTOFF)
+            tree_df["label"] = [
+                f"<b>{n}</b><br>{w:.2f}%" if i < BOLD_CUTOFF else f"{n}<br>{w:.1f}%"
+                for i, (n, w) in enumerate(zip(tree_df["short_name"], tree_df["weight_pct"]))
+            ]
+
+            fig = px.treemap(
+                tree_df,
+                path=[px.Constant("NIFTY200 Momentum 30"), "company"],
+                values="weight_pct",
+                custom_data=["rank", "label"],
+            )
+            fig.update_traces(
+                marker=dict(
+                    colors=["rgba(0,0,0,0)"] + list(tree_df["color"]),
+                    line=dict(color=CARD, width=2.5),
+                    pad=dict(t=3, l=3, r=3, b=3),
+                ),
+                texttemplate="%{customdata[1]}",
+                textfont=dict(
+                    color=[TEXT] + list(tree_df["text_color"]),
+                    size=[13] + list(tree_df["font_size"]),
+                    family="Inter, sans-serif",
+                ),
+                textposition="middle center",
+                hovertemplate=(
+                    "<b>%{label}</b><br>"
+                    "Weight: %{value:.2f}%<br>"
+                    f"Rank: #%{{customdata[0]}} of {n_stocks}"
+                    "<extra></extra>"
+                ),
+                root_color=CARD,
+            )
+            fig = plotly_theme(fig, height=500)
+            fig.update_layout(
+                paper_bgcolor=CARD,
+                margin=dict(l=8, r=8, t=50, b=8),
+                hoverlabel=dict(bgcolor="#1B2540", bordercolor=ACCENT, font=dict(color=TEXT, size=13, family="Inter, sans-serif")),
+            )
+            st.plotly_chart(fig, use_container_width=True)
+          
+        # ------------------------------------------------------------
+        # TAB 2 — RANKED TABLE
+        # ------------------------------------------------------------
+        with tab_table:
+                    max_w = weights_df["weight_pct"].max()
+                    rows_html = ""
+                    for i, row in weights_df.iterrows():
+                        rank = i + 1
+                        pct_of_max = (row["weight_pct"] / max_w) * 100
+                        if rank <= 5:
+                            bar_color = POSITIVE
+                        elif rank <= 15:
+                            bar_color = ACCENT
+                        else:
+                            bar_color = MUTED
+                        rows_html += f"""
+                        <div style="display:flex; align-items:center; padding:7px 4px; border-bottom:1px solid {BORDER};"
+                             title="{row['company'].title()} — {row['weight_pct']:.2f}% of index (rank #{rank})">
+                            <div style="width:28px; color:{MUTED}; font-size:12px; flex-shrink:0;">#{rank}</div>
+                            <div style="width:230px; color:{TEXT}; font-size:13px; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                                {row['company'].title()}
+                            </div>
+                            <div style="flex-grow:1; background-color:{BORDER}; border-radius:4px; height:10px; margin:0 10px; position:relative;">
+                                <div style="width:{pct_of_max:.1f}%; background-color:{bar_color}; height:100%; border-radius:4px;"></div>
+                            </div>
+                            <div style="width:56px; text-align:right; color:{TEXT}; font-size:13px; font-weight:600; flex-shrink:0;">
+                                {row['weight_pct']:.2f}%
+                            </div>
+                        </div>
+                        """
+        
+                    st.markdown(
+                        f"""
+                        <div style="background-color:{CARD}; border:1px solid {BORDER}; border-radius:10px;
+                                    padding:8px 14px; max-height:560px; overflow-y:auto;">
+                            {rows_html}
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+    except RuntimeError as exc:
+        st.warning(f"Couldn't load live constituent weights: {exc}")
 # ----------------------------------------------------------------------
 # SECTION 9 — CUSTOM DATE-RANGE RETURN CALCULATOR
 # ----------------------------------------------------------------------
