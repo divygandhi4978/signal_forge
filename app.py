@@ -196,6 +196,67 @@ SCHEME_CODE = st.session_state["scheme_code"]
 # ----------------------------------------------------------------------
 import requests
  
+st.markdown("""
+<style>
+.strategy-header {
+    position: relative;
+    padding: 2.4rem 2.8rem;
+    margin: 0 0 2rem 0;
+    border-radius: 18px;
+    background: linear-gradient(135deg, rgba(17, 24, 39, 0.95) 0%, rgba(31, 41, 55, 0.9) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(16px);
+    overflow: hidden;
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.strategy-header:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* Ambient background glow matching the accent */
+.strategy-header::before {
+    content: '';
+    position: absolute;
+    top: -50px;
+    right: -50px;
+    width: 180px;
+    height: 180px;
+    background: radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%);
+    z-index: 0;
+    pointer-events: none;
+}
+
+.strategy-content {
+    position: relative;
+    z-index: 1;
+}
+
+.strategy-tagline {
+    font-size: 1.45rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: #9ca3af;
+    line-height: 1.55;
+}
+
+.strategy-tagline span {
+    color: #f3f4f6;
+    font-weight: 650;
+}
+</style>
+
+<div class="strategy-header">
+    <div class="strategy-content">
+        <div class="strategy-tagline">
+            <span>Own the momentum.</span> Starve the costs. <span>Capture the winners.</span> Compound relentlessly.
+        </div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+ 
 @st.cache_data(ttl=43200,show_spinner="Fetching live data from AMFI...! (may take up to 15 seconds)")
 def load_raw(scheme_code: int):
     # --- SWAP THIS BLOCK FOR THE REAL API CALL ---
