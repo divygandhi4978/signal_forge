@@ -177,6 +177,17 @@ with st.sidebar:
     if "scheme_code" not in st.session_state:
         st.session_state["scheme_code"] = DEFAULT_SCHEME_CODE
 
+    st.markdown("**Quick Switch**")
+    qs1, qs2 = st.columns(2)
+    with qs1:
+        if st.button("Momentum30", use_container_width=True):
+            st.session_state["scheme_code"] = DEFAULT_SCHEME_CODE
+            st.rerun()
+    with qs2:
+        if st.button("Nasdaq100", use_container_width=True):
+            st.session_state["scheme_code"] = 145552
+            st.rerun()
+
     scheme_code_input = st.text_input(
         "AMFI Scheme Code",
         value=str(st.session_state["scheme_code"]),
