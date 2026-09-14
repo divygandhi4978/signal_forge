@@ -166,34 +166,47 @@ def badge(text, tone):
 # ----------------------------------------------------------------------
 with st.sidebar:
     st.markdown("### ⚙️ Fund Selector")
-    st.caption("This dashboard can run against any AMFI-listed mutual fund scheme code.")
+
+    st.caption(
+        "This dashboard can run against any AMFI-listed mutual fund scheme code."
+    )
+
     st.link_button(
         "🔗 Find your Scheme Code (AMFI NAVAll.txt)",
         AMFI_NAV_LIST_URL,
         use_container_width=True,
     )
-    st.caption("Open the link above, search (Ctrl/Cmd+F) for the fund name, and copy the number in the first column.")
+
+    st.caption(
+        "Open the link above, search (Ctrl/Cmd+F) for the fund name, "
+        "and copy the number in the first column."
+    )
 
     if "scheme_code" not in st.session_state:
         st.session_state["scheme_code"] = DEFAULT_SCHEME_CODE
 
     st.markdown("**Quick Switch**")
-    qs1, qs2 = st.columns(2)
-    with qs1:
-        if st.button("Momentum30", use_container_width=True):
-            st.session_state["scheme_code"] = DEFAULT_SCHEME_CODE
-            st.rerun()
-    with qs2:
-        if st.button("Nasdaq100", use_container_width=True):
-            st.session_state["scheme_code"] = 145552
+
+    quick_switches = [
+        ("Momentum 30", DEFAULT_SCHEME_CODE),
+        ("Nasdaq 100", 145552),
+        ("Nippon Momentum", 153274),
+        ("Motilal Momentum", 153364),
+    ]
+
+    for label, code in quick_switches:
+        if st.button(label, use_container_width=True):
+            st.session_state["scheme_code"] = code
             st.rerun()
 
     scheme_code_input = st.text_input(
         "AMFI Scheme Code",
         value=str(st.session_state["scheme_code"]),
     )
+
     if st.button("Load Fund", use_container_width=True):
         cleaned = scheme_code_input.strip()
+
         if cleaned.isdigit():
             st.session_state["scheme_code"] = int(cleaned)
             st.rerun()
@@ -201,7 +214,6 @@ with st.sidebar:
             st.error("Please enter a valid numeric scheme code.")
 
 SCHEME_CODE = st.session_state["scheme_code"]
-
 # ----------------------------------------------------------------------
 # DATA LOADING (cached — recomputes only when new NAV actually lands)
 # ----------------------------------------------------------------------
