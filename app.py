@@ -9,12 +9,13 @@ The scheme code now defaults to DEFAULT_SCHEME_CODE below, but can be
 changed live from the sidebar — no code edits required to switch funds.
 """
 
+import os
+import requests
 import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 import plotly.express as px
-import os
 
 import engine
 
@@ -41,17 +42,25 @@ AMFI_NAV_LIST_URL = "https://portal.amfiindia.com/spages/NAVAll.txt"
 # ----------------------------------------------------------------------
 
 PAGE_ICON = "assets/logo.png" if os.path.exists("assets/logo.png") else "📊"
-st.set_page_config(page_title="Mutual Fund Analytics | by Divy Gandhi", page_icon=PAGE_ICON, layout="wide")
+st.set_page_config(
+    page_title="Mutual Fund Analytics | by Divy Gandhi",
+    page_icon=PAGE_ICON,
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
-BG = "#0A0F1E"
-CARD = "#141B2D"
-BORDER = "#26334C"
-ACCENT = "#5B8CFF"
-POSITIVE = "#29CC7A"
-WARNING = "#FFB547"
-NEGATIVE = "#FF5C5C"
-TEXT = "#FFFFFF"
-MUTED = "#9BA7C0"
+# Executive Obsidian + Electric Quant Palette (6-digit hex preserved for helpers)
+BG = "#07090E"
+CARD = "#0E131F"
+CARD_ELEVATED = "#141C2E"
+BORDER = "#1E293B"
+ACCENT = "#6366F1"
+ACCENT_CYAN = "#38BDF8"
+POSITIVE = "#10B981"
+WARNING = "#F59E0B"
+NEGATIVE = "#F43F5E"
+TEXT = "#F8FAFC"
+MUTED = "#94A3B8"
 
 TONE_COLOR = {"positive": POSITIVE, "warning": WARNING, "negative": NEGATIVE, "muted": MUTED}
 
@@ -60,45 +69,340 @@ TONE_COLOR = {"positive": POSITIVE, "warning": WARNING, "negative": NEGATIVE, "m
 st.markdown(f"""
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <style>
-    .stApp {{ background-color: {BG}; }}
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+
+    /* ------------------------------------------------------------- */
+    /* GLOBAL CANVAS & TYPOGRAPHY                                    */
+    /* ------------------------------------------------------------- */
+    html, body, [class*="css"] {{
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: {TEXT};
+    }}
+
+    .stApp {{
+        background-color: {BG};
+        background-image:
+            radial-gradient(circle at 12% 0%, rgba(99, 102, 241, 0.11) 0%, transparent 42%),
+            radial-gradient(circle at 88% 6%, rgba(56, 189, 248, 0.06) 0%, transparent 36%);
+    }}
+
+    .block-container {{
+        max-width: 1380px;
+        padding-top: 2.2rem !important;
+        padding-bottom: 3.5rem !important;
+    }}
+
+    header[data-testid="stHeader"] {{
+        background: rgba(7, 9, 14, 0.75) !important;
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid {BORDER};
+    }}
+
+    h1, h2, h3, h4, h5 {{
+        font-family: 'Plus Jakarta Sans', 'Inter', sans-serif !important;
+        color: {TEXT} !important;
+        letter-spacing: -0.025em;
+    }}
+
+    h1 {{
+        font-weight: 800 !important;
+        font-size: 2.25rem !important;
+        line-height: 1.15 !important;
+    }}
+
+    p, .stMarkdown {{
+        color: {TEXT};
+    }}
+
+    small, .stCaption, div[data-testid="stCaptionContainer"] p {{
+        color: {MUTED} !important;
+        font-size: 12.5px !important;
+        line-height: 1.5;
+    }}
+
+    hr {{
+        border-color: {BORDER} !important;
+        margin: 1.6rem 0 !important;
+        opacity: 0.7;
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* SIDEBAR — TERMINAL NAVIGATION                                 */
+    /* ------------------------------------------------------------- */
+    section[data-testid="stSidebar"] {{
+        background-color: #090D16 !important;
+        border-right: 1px solid {BORDER} !important;
+    }}
+
+    section[data-testid="stSidebar"] .block-container {{
+        padding-top: 1.5rem !important;
+    }}
+
+    section[data-testid="stSidebar"] div.stButton > button {{
+        background: {CARD} !important;
+        color: {TEXT} !important;
+        border: 1px solid {BORDER} !important;
+        border-radius: 10px !important;
+        font-weight: 500 !important;
+        font-size: 13px !important;
+        padding: 0.48rem 0.85rem !important;
+        transition: all 0.18s ease !important;
+    }}
+
+    section[data-testid="stSidebar"] div.stButton > button:hover {{
+        background: {CARD_ELEVATED} !important;
+        border-color: {ACCENT} !important;
+        color: #FFFFFF !important;
+        transform: translateY(-1px);
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* BUTTONS & LINK CTAs                                           */
+    /* ------------------------------------------------------------- */
+    div.stButton > button,
+    a[data-testid="stLinkButton"] {{
+        background: linear-gradient(135deg, {ACCENT} 0%, #4F46E5 100%) !important;
+        color: #FFFFFF !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        border-radius: 10px !important;
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 600 !important;
+        font-size: 13.5px !important;
+        letter-spacing: 0.01em;
+        box-shadow: 0 4px 16px rgba(99, 102, 241, 0.25) !important;
+        transition: all 0.2s ease !important;
+    }}
+
+    div.stButton > button:hover,
+    a[data-testid="stLinkButton"]:hover {{
+        background: linear-gradient(135deg, #7477F8 0%, #5B52F0 100%) !important;
+        box-shadow: 0 6px 22px rgba(99, 102, 241, 0.38) !important;
+        transform: translateY(-1px);
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* KPI METRIC CARDS                                              */
+    /* ------------------------------------------------------------- */
     div[data-testid="stMetric"] {{
-        background-color: {CARD}; border: 1px solid {BORDER};
-        border-radius: 10px; padding: 14px 18px;
+        background: linear-gradient(180deg, {CARD_ELEVATED} 0%, {CARD} 100%);
+        border: 1px solid {BORDER};
+        border-radius: 12px;
+        padding: 15px 18px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+        transition: border-color 0.2s ease, transform 0.2s ease;
     }}
-    div[data-testid="stMetricLabel"] {{ color: {MUTED} !important; font-size: 13px; }}
-    h1, h2, h3 {{ color: {TEXT}; }}
+
+    div[data-testid="stMetric"]:hover {{
+        border-color: rgba(99, 102, 241, 0.45);
+    }}
+
+    div[data-testid="stMetricLabel"] {{
+        color: {MUTED} !important;
+        font-size: 11.5px !important;
+        font-weight: 600 !important;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }}
+
+    div[data-testid="stMetricValue"] {{
+        font-family: 'JetBrains Mono', 'Inter', monospace !important;
+        font-variant-numeric: tabular-nums;
+        font-size: 25px !important;
+        font-weight: 700 !important;
+        color: {TEXT} !important;
+        letter-spacing: -0.02em;
+        margin-top: 2px;
+    }}
+
+    div[data-testid="stMetricDelta"] {{
+        font-family: 'JetBrains Mono', 'Inter', monospace !important;
+        font-size: 12px !important;
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* SECTION HEADERS & EXECUTIVE DIVIDERS                          */
+    /* ------------------------------------------------------------- */
     .section-header {{
-        font-size: 20px; font-weight: 600; color: {TEXT};
-        margin-top: 30px; margin-bottom: 4px;
-        border-left: 4px solid {ACCENT}; padding-left: 10px;
+        font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+        font-size: 19px;
+        font-weight: 700;
+        color: {TEXT};
+        letter-spacing: -0.015em;
+        margin-top: 36px;
+        margin-bottom: 6px;
+        padding: 2px 0 8px 14px;
+        border-left: 3px solid {ACCENT};
+        border-bottom: 1px solid {BORDER};
+        display: flex;
+        align-items: center;
     }}
-    .section-sub {{ color: {MUTED}; font-size: 13px; margin-bottom: 10px; padding-left: 14px; }}
+
+    .section-sub {{
+        color: {MUTED};
+        font-size: 13px;
+        margin-bottom: 14px;
+        padding-left: 17px;
+        line-height: 1.5;
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* BADGES, INSIGHT CALLOUTS & RISK CARDS                         */
+    /* ------------------------------------------------------------- */
     .badge {{
-        display: inline-block; padding: 2px 10px; border-radius: 12px;
-        font-size: 12px; font-weight: 600; margin-bottom: 6px;
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-family: 'JetBrains Mono', 'Inter', monospace;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        margin-bottom: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
     }}
+
     .insight-box {{
-        background-color: {CARD}; border: 1px solid {BORDER}; border-radius: 8px;
-        padding: 12px 16px; margin: 10px 0; color: {TEXT}; font-size: 18px;
+        background: linear-gradient(90deg, rgba(99, 102, 241, 0.10) 0%, {CARD} 38%);
+        border: 1px solid {BORDER};
+        border-left: 3px solid {ACCENT};
+        border-radius: 12px;
+        padding: 14px 18px;
+        margin: 12px 0;
+        color: {TEXT};
+        font-size: 15.5px;
+        line-height: 1.6;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
     }}
+
     .risk-card {{
-        background-color: {CARD}; border: 1px solid {BORDER}; border-radius: 10px;
-        padding: 14px 16px; height: 100%;
+        background: linear-gradient(180deg, {CARD_ELEVATED} 0%, {CARD} 100%);
+        border: 1px solid {BORDER};
+        border-top: 2px solid rgba(99, 102, 241, 0.45);
+        border-radius: 12px;
+        padding: 16px 18px;
+        height: 100%;
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.2);
+        transition: transform 0.18s ease, border-color 0.18s ease;
     }}
-    .hero {{
-        background: linear-gradient(135deg, {CARD} 0%, #1B2540 55%, {ACCENT}26 100%);
-        border: 1px solid {BORDER}; border-radius: 16px;
-        padding: 26px 30px 20px 30px; margin-bottom: 18px;
+
+    .risk-card:hover {{
+        transform: translateY(-2px);
+        border-color: rgba(99, 102, 241, 0.55);
     }}
-    .hero-eyebrow {{
-        color: {ACCENT}; font-size: 12px; font-weight: 700; letter-spacing: 1.4px;
-        text-transform: uppercase; margin-bottom: 8px;
+
+    /* ------------------------------------------------------------- */
+    /* PLOTLY CHART FRAME                                            */
+    /* ------------------------------------------------------------- */
+    div[data-testid="stPlotlyChart"] {{
+        background-color: {CARD};
+        border: 1px solid {BORDER};
+        border-radius: 14px;
+        padding: 12px 14px 6px 14px;
+        margin-bottom: 8px;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
     }}
-    .hero-title {{
-        color: {TEXT}; font-size: 36px; font-weight: 800; margin: 0 0 8px 0; line-height: 1.15;
+
+    /* ------------------------------------------------------------- */
+    /* TABS — MODERN SEGMENTED CONTROL                               */
+    /* ------------------------------------------------------------- */
+    div[data-baseweb="tab-list"] {{
+        background-color: {CARD};
+        border: 1px solid {BORDER};
+        border-radius: 10px;
+        padding: 4px;
+        gap: 6px;
+        margin-bottom: 12px;
     }}
-    .hero-subtitle {{
-        color: {MUTED}; font-size: 15px; max-width: 680px; margin-bottom: 2px;
+
+    button[data-baseweb="tab"] {{
+        border-radius: 7px !important;
+        padding: 6px 16px !important;
+        color: {MUTED} !important;
+        font-weight: 600 !important;
+        font-size: 13px !important;
+        border: none !important;
+        background: transparent !important;
+    }}
+
+    button[data-baseweb="tab"][aria-selected="true"] {{
+        background-color: {CARD_ELEVATED} !important;
+        color: {TEXT} !important;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    }}
+
+    div[data-baseweb="tab-highlight"],
+    div[data-baseweb="tab-border"] {{
+        display: none !important;
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* INPUTS, EXPANDERS & TABLES                                    */
+    /* ------------------------------------------------------------- */
+    div[data-baseweb="input"] > div,
+    div[data-baseweb="base-input"] {{
+        background-color: {CARD} !important;
+        border-color: {BORDER} !important;
+        border-radius: 9px !important;
+        color: {TEXT} !important;
+    }}
+
+    div[data-testid="stExpander"] {{
+        background-color: {CARD} !important;
+        border: 1px solid {BORDER} !important;
+        border-radius: 12px !important;
+    }}
+
+    div[data-testid="stDataFrame"] {{
+        border: 1px solid {BORDER};
+        border-radius: 12px;
+        overflow: hidden;
+    }}
+
+    div[data-testid="stVerticalBlockBorderWrapper"] {{
+        background: linear-gradient(135deg, {CARD_ELEVATED} 0%, {CARD} 100%) !important;
+        border: 1px solid {BORDER} !important;
+        border-radius: 14px !important;
+    }}
+
+    /* ------------------------------------------------------------- */
+    /* HERO EXECUTIVE CONTAINER                                      */
+    /* ------------------------------------------------------------- */
+    .hero-shell {{
+        background: linear-gradient(135deg, {CARD_ELEVATED} 0%, {CARD} 65%, rgba(99, 102, 241, 0.14) 100%);
+        border: 1px solid {BORDER};
+        border-radius: 16px;
+        padding: 24px 28px;
+        margin-bottom: 16px;
+        box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }}
+
+    .hero-pill-row {{
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+    }}
+
+    .hero-pill {{
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        background: rgba(99, 102, 241, 0.14);
+        color: #A5B4FC;
+        border: 1px solid rgba(99, 102, 241, 0.28);
+    }}
+
+    .hero-pill-live {{
+        background: rgba(16, 185, 129, 0.12);
+        color: {POSITIVE};
+        border-color: rgba(16, 185, 129, 0.28);
     }}
 
     /* ------------------------------------------------------------- */
@@ -114,21 +418,45 @@ st.markdown(f"""
             padding: 10px 12px;
         }}
         div[data-testid="stMetricValue"] {{
-            font-size: 22px !important;
+            font-size: 20px !important;
         }}
-        div[data-testid="stMetricLabel"] {{ font-size: 12px; }}
-        h1 {{ font-size: 26px !important; }}
-        .section-header {{ font-size: 17px; margin-top: 22px; }}
-        .section-sub {{ font-size: 12px; padding-left: 10px; }}
-        .insight-box {{ font-size: 15px; padding: 10px 12px; }}
-        .risk-card {{ padding: 10px 12px; }}
-        .risk-card div[style*="font-size:26px"] {{ font-size: 20px !important; }}
-        .hero {{ padding: 18px 18px 14px 18px; border-radius: 12px; }}
-        .hero-title {{ font-size: 24px !important; }}
-        .hero-subtitle {{ font-size: 13px; }}
-        .badge {{ font-size: 11px; padding: 2px 8px; }}
-        /* Give Plotly charts a bit more breathing room edge-to-edge */
-        div[data-testid="stPlotlyChart"] {{ margin-left: -4px; margin-right: -4px; }}
+        div[data-testid="stMetricLabel"] {{
+            font-size: 11px !important;
+        }}
+        h1 {{
+            font-size: 24px !important;
+        }}
+        .section-header {{
+            font-size: 16.5px;
+            margin-top: 24px;
+        }}
+        .section-sub {{
+            font-size: 12px;
+            padding-left: 12px;
+        }}
+        .insight-box {{
+            font-size: 14px;
+            padding: 11px 13px;
+        }}
+        .risk-card {{
+            padding: 12px 14px;
+        }}
+        .risk-card div[style*="font-size:26px"] {{
+            font-size: 20px !important;
+        }}
+        .hero-shell {{
+            padding: 18px 18px;
+            border-radius: 12px;
+        }}
+        .badge {{
+            font-size: 10.5px;
+            padding: 2px 8px;
+        }}
+        div[data-testid="stPlotlyChart"] {{
+            padding: 8px 8px 2px 8px;
+            margin-left: -2px;
+            margin-right: -2px;
+        }}
     }}
 </style>
 """, unsafe_allow_html=True)
@@ -136,14 +464,35 @@ st.markdown(f"""
 
 def plotly_theme(fig, height=380):
     fig.update_layout(
-        paper_bgcolor=BG, plot_bgcolor=BG,
-        font=dict(color=TEXT, family="Inter, sans-serif"),
-        margin=dict(l=10, r=10, t=40, b=10),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=TEXT, family="Inter, sans-serif", size=12),
+        margin=dict(l=12, r=12, t=36, b=12),
         height=height,
-        legend=dict(bgcolor="rgba(0,0,0,0)"),
+        legend=dict(
+            bgcolor="rgba(0,0,0,0)",
+            font=dict(color=MUTED, size=12),
+        ),
+        hoverlabel=dict(
+            bgcolor=CARD_ELEVATED,
+            bordercolor=ACCENT,
+            font=dict(color=TEXT, size=12.5, family="JetBrains Mono, Inter, sans-serif"),
+        ),
     )
-    fig.update_xaxes(gridcolor=BORDER, zerolinecolor=BORDER)
-    fig.update_yaxes(gridcolor=BORDER, zerolinecolor=BORDER)
+    fig.update_xaxes(
+        gridcolor="rgba(148, 163, 184, 0.08)",
+        zerolinecolor="rgba(148, 163, 184, 0.14)",
+        tickfont=dict(color=MUTED, size=11),
+        title_font=dict(color=MUTED, size=12),
+        showline=False,
+    )
+    fig.update_yaxes(
+        gridcolor="rgba(148, 163, 184, 0.08)",
+        zerolinecolor="rgba(148, 163, 184, 0.14)",
+        tickfont=dict(color=MUTED, size=11),
+        title_font=dict(color=MUTED, size=12),
+        showline=False,
+    )
     return fig
 
 
@@ -160,12 +509,20 @@ def badge(text, tone):
     return f'<span class="badge" style="background-color:{color}22; color:{color};">{text}</span>'
 
 
-
 # ----------------------------------------------------------------------
 # SIDEBAR — CHANGE AMFI SCHEME CODE (navigation bar)
 # ----------------------------------------------------------------------
 with st.sidebar:
-    st.markdown("### ⚙️ Fund Selector")
+    st.markdown(f"""
+    <div style="padding: 4px 0 10px 0; border-bottom: 1px solid {BORDER}; margin-bottom: 14px;">
+        <div style="font-family:'JetBrains Mono', monospace; font-size:10.5px; letter-spacing:0.08em; color:{ACCENT_CYAN}; text-transform:uppercase; font-weight:600;">
+            QUANT TERMINAL • AMFI
+        </div>
+        <div style="font-family:'Plus Jakarta Sans', sans-serif; font-size:18px; font-weight:700; color:{TEXT}; margin-top:2px;">
+            ⚙️ Fund Selector
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
 
     st.caption(
         "This dashboard can run against any AMFI-listed mutual fund scheme code."
@@ -185,7 +542,7 @@ with st.sidebar:
     if "scheme_code" not in st.session_state:
         st.session_state["scheme_code"] = DEFAULT_SCHEME_CODE
 
-    st.markdown("**Quick Switch**")
+    st.markdown(f"<div style='font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:{MUTED}; margin: 14px 0 6px 0;'>Quick Switch</div>", unsafe_allow_html=True)
 
     quick_switches = [
         ("Momentum 30", DEFAULT_SCHEME_CODE),
@@ -198,6 +555,8 @@ with st.sidebar:
         if st.button(label, use_container_width=True):
             st.session_state["scheme_code"] = code
             st.rerun()
+
+    st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
 
     scheme_code_input = st.text_input(
         "AMFI Scheme Code",
@@ -214,61 +573,64 @@ with st.sidebar:
             st.error("Please enter a valid numeric scheme code.")
 
 SCHEME_CODE = st.session_state["scheme_code"]
+
 # ----------------------------------------------------------------------
 # DATA LOADING (cached — recomputes only when new NAV actually lands)
 # ----------------------------------------------------------------------
-import requests
- 
-st.markdown("""
+st.markdown(f"""
 <style>
-.strategy-header {
+.strategy-header {{
     position: relative;
-    padding: 2.4rem 2.8rem;
-    margin: 0 0 2rem 0;
-    border-radius: 18px;
-    background: linear-gradient(135deg, rgba(17, 24, 39, 0.95) 0%, rgba(31, 41, 55, 0.9) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    padding: 1.35rem 1.8rem;
+    margin: 0 0 1.35rem 0;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(14, 19, 31, 0.96) 0%, rgba(20, 28, 46, 0.92) 100%);
+    border: 1px solid {BORDER};
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     backdrop-filter: blur(16px);
     overflow: hidden;
-    transition: transform 0.3s ease, box-shadow 0.3s ease;
-}
+    transition: transform 0.25s ease, border-color 0.25s ease;
+}}
 
-.strategy-header:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-}
+.strategy-header:hover {{
+    transform: translateY(-1px);
+    border-color: rgba(99, 102, 241, 0.45);
+}}
 
-/* Ambient background glow matching the accent */
-.strategy-header::before {
+.strategy-header::before {{
     content: '';
     position: absolute;
     top: -50px;
-    right: -50px;
-    width: 180px;
-    height: 180px;
-    background: radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%);
+    right: -40px;
+    width: 190px;
+    height: 190px;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, transparent 70%);
     z-index: 0;
     pointer-events: none;
-}
+}}
 
-.strategy-content {
+.strategy-content {{
     position: relative;
     z-index: 1;
-}
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}}
 
-.strategy-tagline {
-    font-size: 1.45rem;
+.strategy-tagline {{
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+    font-size: 1.2rem;
     font-weight: 500;
-    letter-spacing: -0.01em;
-    color: #9ca3af;
-    line-height: 1.55;
-}
+    letter-spacing: -0.015em;
+    color: {MUTED};
+    line-height: 1.5;
+}}
 
-.strategy-tagline span {
-    color: #f3f4f6;
-    font-weight: 650;
-}
+.strategy-tagline span {{
+    color: {TEXT};
+    font-weight: 700;
+}}
 </style>
 
 <div class="strategy-header">
@@ -279,8 +641,9 @@ st.markdown("""
     </div>
 </div>
 """, unsafe_allow_html=True)
- 
-@st.cache_data(ttl=43200,show_spinner="Fetching live data from AMFI...! (may take up to 15 seconds)")
+
+
+@st.cache_data(ttl=43200, show_spinner="Fetching live data from AMFI...! (may take up to 15 seconds)")
 def load_raw(scheme_code: int):
     # --- SWAP THIS BLOCK FOR THE REAL API CALL ---
     try:
@@ -296,16 +659,16 @@ def load_raw(scheme_code: int):
     # payload = engine.generate_dummy_payload(scheme_code=scheme_code)
     # -----------------------------------------------
     return engine.parse_amfi_response(payload), engine.parse_meta(payload)
- 
- 
+
+
 # Benchmark overlay for the Value Growth chart. code -> (display name, dummy profile).
 BENCHMARK_CODES = {
     120620: {"name": "Nifty 50", "annual_return": 0.13, "annual_vol": 0.15, "seed": 11},
     120603: {"name": "Average Bond", "annual_return": 0.07, "annual_vol": 0.04, "seed": 23},
 }
- 
- 
-@st.cache_data(ttl=43200,show_spinner="Loading benchmark indices... 📈")
+
+
+@st.cache_data(ttl=43200, show_spinner="Loading benchmark indices... 📈")
 def load_benchmark_raw(scheme_code: int, ref_dates: pd.Series):
     profile = BENCHMARK_CODES[scheme_code]
     # --- SWAP THIS BLOCK FOR THE REAL API CALL ---
@@ -326,9 +689,9 @@ def load_benchmark_raw(scheme_code: int, ref_dates: pd.Series):
     # )
     # -----------------------------------------------
     return engine.parse_amfi_response(payload)
- 
 
-@st.cache_data(ttl=43200,show_spinner="Crunching historical analytics and risk metrics... ⚙️")
+
+@st.cache_data(ttl=43200, show_spinner="Crunching historical analytics and risk metrics... ⚙️")
 def compute_payload(df: pd.DataFrame, meta: dict, _key: str) -> dict:
     """_key forces recompute only when (scheme_code, latest_date, row_count) changes."""
     return engine.build_dashboard_payload(df, meta)
@@ -344,34 +707,28 @@ m = payload["meta"]
 
 # Dynamic naming — derived from whatever fund is currently loaded.
 fund_display_name = m.get("scheme_name") or f"Scheme {SCHEME_CODE}"
-is_default_scheme = SCHEME_CODE == DEFAULT_SCHEME_CODE          # NEW
+is_default_scheme = SCHEME_CODE == DEFAULT_SCHEME_CODE
+
 # ----------------------------------------------------------------------
 # HEADER / HERO BANNER
 # ----------------------------------------------------------------------
-st.title("NIFTY 200 Momentum 30" if is_default_scheme else fund_display_name)
+hero_title_text = "NIFTY 200 Momentum 30" if is_default_scheme else fund_display_name
 
-st.write(
-    f"""
-Comprehensive performance, drawdown, rolling-return and risk analytics for **{fund_display_name}**.
-
-**Data Through:** {h['as_of_date']}
-"""
-)
-
-st.markdown("""
-<style>
-div.stButton > button,
-a[data-testid="stLinkButton"] {
-    background-color: #5B8CFF !important;
-    color: white !important;
-    border: none !important;
-    border-radius: 8px !important;
-}
-
-a[data-testid="stLinkButton"]:hover {
-    background-color: #4A7AF5 !important;
-}
-</style>
+st.markdown(f"""
+<div class="hero-shell">
+    <div class="hero-pill-row">
+        <span class="hero-pill hero-pill-live">● AMFI LIVE FEED</span>
+        <span class="hero-pill">SCHEME #{SCHEME_CODE}</span>
+        <span class="hero-pill">AS OF {h['as_of_date']}</span>
+    </div>
+    <h1 style="margin: 0 0 10px 0;">{hero_title_text}</h1>
+    <div style="color: {MUTED}; font-size: 14.5px; line-height: 1.6; max-width: 820px;">
+        Comprehensive performance, drawdown, rolling-return and risk analytics for <strong style="color:{TEXT};">{fund_display_name}</strong>.
+        <span style="display:inline-block; margin-left: 8px; font-family:'JetBrains Mono', monospace; font-size:12.5px; color:{ACCENT_CYAN};">
+            <strong>Data Through:</strong> {h['as_of_date']}
+        </span>
+    </div>
+</div>
 """, unsafe_allow_html=True)
 
 if is_default_scheme:
@@ -380,17 +737,20 @@ if is_default_scheme:
         SUBSTACK_URL,
         use_container_width=True,
     )
-    
+
 st.caption("To analyze any AMFI-listed mutual fund or index replica, open the **Fund Selector** in the sidebar and enter its AMFI scheme code.")
 
 st.divider()
+
 # ----------------------------------------------------------------------
 # HERO STRIP
 # ----------------------------------------------------------------------
-
 c1, c2, c3 = st.columns(3)
-c1.metric("Value (Base 100)", f"{h['scaled_value']:.1f}",
-          help=f"₹100 invested at inception ({h['inception_date']}) would be worth this today")
+c1.metric(
+    "Value (Base 100)",
+    f"{h['scaled_value']:.1f}",
+    help=f"₹100 invested at inception ({h['inception_date']}) would be worth this today",
+)
 c2.metric(f"CAGR (since {h['inception_date'].strftime('%b %Y')})", pct(h["cagr_since_inception"]))
 
 if h["is_at_high"]:
@@ -403,67 +763,87 @@ else:
         f"deeper than **{h['percentile_of_history']}%** of the fund's trading-day history"
     )
 
-st.markdown("**Trailing Returns** — anchored to the latest data point, so these windows shift forward automatically")
+st.markdown(
+    f"<div style='margin: 18px 0 10px 0; font-size:13.5px; color:{TEXT};'>"
+    f"<strong>Trailing Returns</strong> <span style='color:{MUTED};'>— anchored to the latest data point, so these windows shift forward automatically</span>"
+    f"</div>",
+    unsafe_allow_html=True,
+)
 tr = h["trailing_returns"]
 tcols = st.columns(len(tr))
 for col, (label, info) in zip(tcols, tr.items()):
     suffix = "" if info["is_full_window"] else " (partial)"
-    col.metric(f"{label} Return{suffix}", pct(info["cagr"]),
-               help=f"Window: {info['start_date']} → {h['as_of_date']}")
+    col.metric(
+        f"{label} Return{suffix}",
+        pct(info["cagr"]),
+        help=f"Window: {info['start_date']} → {h['as_of_date']}",
+    )
 
 
 # ----------------------------------------------------------------------
 # SECTION 1 — NAV GROWTH (scaled)
 # ----------------------------------------------------------------------
- 
 st.markdown('<div class="section-header">Value Growth vs. Benchmarks (Base 100 at Inception)</div>', unsafe_allow_html=True)
-st.markdown(f'<div class="section-sub">₹100 invested on {h["inception_date"]} → tracked forward · compared against Nifty 50 and an average bond benchmark, rebased to the same starting date, same dates only</div>',
-            unsafe_allow_html=True)
- 
+st.markdown(
+    f'<div class="section-sub">₹100 invested on {h["inception_date"]} → tracked forward · compared against Nifty 50 and an average bond benchmark, rebased to the same starting date, same dates only</div>',
+    unsafe_allow_html=True,
+)
+
 benchmark_dfs = {
     BENCHMARK_CODES[code]["name"]: load_benchmark_raw(code, df_raw["date"])
     for code in BENCHMARK_CODES
 }
 comparison = engine.build_comparison_series(df_raw, benchmark_dfs)
- 
+
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=comparison["date"], y=comparison["Fund"], mode="lines",
-                          line=dict(color=ACCENT, width=2.5), fill="tozeroy",
-                          fillcolor="rgba(59,130,246,0.08)", name=fund_display_name))
+fig.add_trace(go.Scatter(
+    x=comparison["date"], y=comparison["Fund"], mode="lines",
+    line=dict(color=ACCENT, width=2.5), fill="tozeroy",
+    fillcolor="rgba(99, 102, 241, 0.10)", name=fund_display_name,
+))
 bench_colors = {"Nifty 50": WARNING, "Average Bond": MUTED}
 for name in benchmark_dfs:
-    fig.add_trace(go.Scatter(x=comparison["date"], y=comparison[name], mode="lines",
-                              line=dict(color=bench_colors.get(name, "#888"), width=1.5, dash="dot"),
-                              name=name))
+    fig.add_trace(go.Scatter(
+        x=comparison["date"], y=comparison[name], mode="lines",
+        line=dict(color=bench_colors.get(name, "#888"), width=1.6, dash="dot"),
+        name=name,
+    ))
 fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0))
 st.plotly_chart(plotly_theme(fig), use_container_width=True)
-# st.caption("Benchmarks are dummy series for this reference build (same swap-in pattern as the main fund's load_raw). "
-#            "Replace load_benchmark_raw() with the real mfapi.in call for scheme codes 120620 / 120603 to go live.")
- 
+
+
 # ----------------------------------------------------------------------
 # SECTION 2 — UNDERWATER CHART
 # ----------------------------------------------------------------------
-
 st.markdown('<div class="section-header">Underwater Chart (Drawdown)</div>', unsafe_allow_html=True)
 
 dds = payload["drawdown_series"]
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=dds["date"], y=dds["drawdown"] * 100, mode="lines",
-                          line=dict(color=NEGATIVE, width=1.5), fill="tozeroy",
-                          fillcolor="rgba(234,57,67,0.15)", name="Drawdown %"))
-fig.add_trace(go.Scatter(x=[dds["date"].iloc[-1]], y=[dds["drawdown"].iloc[-1] * 100],
-                          mode="markers", marker=dict(color=TEXT, size=8), name="Today", showlegend=False))
+fig.add_trace(go.Scatter(
+    x=dds["date"], y=dds["drawdown"] * 100, mode="lines",
+    line=dict(color=NEGATIVE, width=1.6), fill="tozeroy",
+    fillcolor="rgba(244, 63, 94, 0.14)", name="Drawdown %",
+))
+fig.add_trace(go.Scatter(
+    x=[dds["date"].iloc[-1]], y=[dds["drawdown"].iloc[-1] * 100],
+    mode="markers", marker=dict(color=TEXT, size=8, line=dict(color=NEGATIVE, width=2)),
+    name="Today", showlegend=False,
+))
 fig.update_yaxes(title="Drawdown (%)")
 st.plotly_chart(plotly_theme(fig, height=280), use_container_width=True)
+
 
 # ----------------------------------------------------------------------
 # SECTION 3 — ROLLING RETURNS (redesigned)
 # ----------------------------------------------------------------------
-
-st.markdown('<div class="section-header">Rolling Returns — what investors actually experienced</div>',
-            unsafe_allow_html=True)
-st.markdown('<div class="section-sub">Every possible N-year holding period in the fund\'s history, plotted over time — not just one headline number</div>',
-            unsafe_allow_html=True)
+st.markdown(
+    '<div class="section-header">Rolling Returns — what investors actually experienced</div>',
+    unsafe_allow_html=True,
+)
+st.markdown(
+    '<div class="section-sub">Every possible N-year holding period in the fund\'s history, plotted over time — not just one headline number</div>',
+    unsafe_allow_html=True,
+)
 
 tab3y, tab5y = st.tabs(["3-Year Holding Period", "5-Year Holding Period"])
 
@@ -481,17 +861,25 @@ for tab, dist_key, sum_key, cur_key, years in [
             continue
 
         fig = go.Figure()
-        fig.add_trace(go.Scatter(x=dist["end_date"], y=dist["cagr"] * 100, mode="lines",
-                                  line=dict(color=ACCENT, width=1.5), name=f"Rolling {years}Y CAGR"))
-        fig.add_hline(y=s["median"] * 100, line_dash="dash", line_color=TEXT,
-                      annotation_text="median", annotation_font_color=MUTED)
-        fig.add_hrect(y0=s["p5"] * 100, y1=s["p95"] * 100, fillcolor=ACCENT, opacity=0.08, line_width=0,
-                      annotation_text="5th–95th percentile band", annotation_position="top left",
-                      annotation_font_color=MUTED, annotation_font_size=11)
-        fig.add_trace(go.Scatter(x=[dist["end_date"].iloc[-1]], y=[current_cagr * 100],
-                                  mode="markers+text", marker=dict(color=POSITIVE, size=10),
-                                  text=["current"], textposition="top center",
-                                  textfont=dict(color=POSITIVE), name="Current"))
+        fig.add_trace(go.Scatter(
+            x=dist["end_date"], y=dist["cagr"] * 100, mode="lines",
+            line=dict(color=ACCENT, width=1.8), name=f"Rolling {years}Y CAGR",
+        ))
+        fig.add_hline(
+            y=s["median"] * 100, line_dash="dash", line_color=TEXT,
+            annotation_text="median", annotation_font_color=MUTED,
+        )
+        fig.add_hrect(
+            y0=s["p5"] * 100, y1=s["p95"] * 100, fillcolor=ACCENT, opacity=0.08, line_width=0,
+            annotation_text="5th–95th percentile band", annotation_position="top left",
+            annotation_font_color=MUTED, annotation_font_size=11,
+        )
+        fig.add_trace(go.Scatter(
+            x=[dist["end_date"].iloc[-1]], y=[current_cagr * 100],
+            mode="markers+text", marker=dict(color=POSITIVE, size=10, line=dict(color=BG, width=2)),
+            text=["current"], textposition="top center",
+            textfont=dict(color=POSITIVE, family="JetBrains Mono, sans-serif"), name="Current",
+        ))
         fig.update_yaxes(title=f"{years}Y CAGR (%)")
         st.plotly_chart(plotly_theme(fig, height=340), use_container_width=True)
 
@@ -504,27 +892,27 @@ for tab, dist_key, sum_key, cur_key, years in [
         m1.metric(
             "Worst Case", pct(s["worst"]),
             help=f"The single worst-performing {years}-year holding period in the fund's entire history. "
-                 f"If you'd started on the unluckiest possible day, this is what you'd have earned."
+                 f"If you'd started on the unluckiest possible day, this is what you'd have earned.",
         )
         m2.metric(
             "Unlucky (5th pctile)", pct(s["p5"]),
             help=f"Only 5% of all {years}-year periods did worse than this. A realistic 'bad luck' outcome — "
-                 f"worse than 95% of history, but not the single worst-ever case."
+                 f"worse than 95% of history, but not the single worst-ever case.",
         )
         m3.metric(
             "Typical (Median)", pct(s["median"]),
             help=f"The middle outcome — half of all {years}-year periods did better than this, half did worse. "
-                 f"The single best number to represent 'what usually happens.'"
+                 f"The single best number to represent 'what usually happens.'",
         )
         m4.metric(
             "Lucky (95th pctile)", pct(s["p95"]),
             help=f"Only 5% of all {years}-year periods did better than this. A realistic 'good luck' outcome — "
-                 f"better than 95% of history, but not the single best-ever case."
+                 f"better than 95% of history, but not the single best-ever case.",
         )
         m5.metric(
             "Best Case", pct(s["best"]),
             help=f"The single best-performing {years}-year holding period in the fund's entire history. "
-                 f"If you'd started on the luckiest possible day, this is what you'd have earned."
+                 f"If you'd started on the luckiest possible day, this is what you'd have earned.",
         )
 
         with st.expander("What do these numbers mean?"):
@@ -533,11 +921,11 @@ for tab, dist_key, sum_key, cur_key, years in [
             one for every possible start date. Instead of showing you just one headline return, this
             breaks down the *entire range* of outcomes real investors could have experienced:
 
-            - **Worst Case** and **Best Case** are the extremes — the single unluckiest and luckiest
+- **Worst Case** and **Best Case** are the extremes — the single unluckiest and luckiest
               entry points in the fund's history. These are rare edge cases, not what to expect.
-            - **5th and 95th percentile** trim off those extremes and show a more *realistic* bad/good
+- **5th and 95th percentile** trim off those extremes and show a more *realistic* bad/good
               outcome — the kind of result you'd actually expect roughly 1-in-20 times.
-            - **Median** is the most representative single number — the outcome right in the middle of
+- **Median** is the most representative single number — the outcome right in the middle of
               all historical {years}-year periods.
 
             The chart above plots every one of these {years}-year periods over time, so you can see not
@@ -554,12 +942,14 @@ for tab, dist_key, sum_key, cur_key, years in [
         </div>
         """, unsafe_allow_html=True)
 
+
 # ----------------------------------------------------------------------
 # SECTION 4 — SIP ANALYTICS
 # ----------------------------------------------------------------------
-
-st.markdown('<div class="section-header">Rolling SIP XIRR — what a monthly investor experienced</div>',
-            unsafe_allow_html=True)
+st.markdown(
+    '<div class="section-header">Rolling SIP XIRR — what a monthly investor experienced</div>',
+    unsafe_allow_html=True,
+)
 
 col3, col5 = st.columns(2)
 for col, label, xkey, skey in [
@@ -572,6 +962,7 @@ for col, label, xkey, skey in [
         s = payload["sip"][skey]
         if not dist.empty:
             fig = px.histogram(dist, x="xirr", nbins=25, color_discrete_sequence=[POSITIVE])
+            fig.update_traces(marker_line_color=CARD, marker_line_width=1, opacity=0.9)
             fig.update_xaxes(title="XIRR", tickformat=".0%")
             st.plotly_chart(plotly_theme(fig, height=260), use_container_width=True)
             mm1, mm2, mm3 = st.columns(3)
@@ -592,12 +983,13 @@ for col, label, xkey, skey in [
 # ----------------------------------------------------------------------
 # SECTION 6 — MONTHLY RETURN HEATMAP
 # ----------------------------------------------------------------------
-
 st.markdown('<div class="section-header">Monthly Return Heatmap</div>', unsafe_allow_html=True)
 
 monthly = payload["consistency"]["monthly_table"]
-fig = px.imshow(monthly * 100, text_auto=".1f", aspect="auto",
-                 color_continuous_scale=[NEGATIVE, BORDER, POSITIVE], color_continuous_midpoint=0)
+fig = px.imshow(
+    monthly * 100, text_auto=".1f", aspect="auto",
+    color_continuous_scale=[NEGATIVE, CARD_ELEVATED, POSITIVE], color_continuous_midpoint=0,
+)
 fig.update_xaxes(side="top")
 st.plotly_chart(plotly_theme(fig, height=280), use_container_width=True)
 
@@ -608,10 +1000,9 @@ cm3.metric("Longest Win Streak", f"{payload['consistency']['longest_win_streak_m
 cm4.metric("Longest Loss Streak", f"{payload['consistency']['longest_loss_streak_months']} mo")
 
 
- # ----------------------------------------------------------------------
+# ----------------------------------------------------------------------
 # SECTION 7B — STATISTICAL POSITIONING (NOT a valuation signal)
 # ----------------------------------------------------------------------
-
 st.markdown('<div class="section-header">Statistical Positioning — vs. its own history</div>', unsafe_allow_html=True)
 
 pos = payload["positioning"]
@@ -623,14 +1014,14 @@ else:
     pc1.metric(
         f"Distance from {pos['ma_window_days']}-day Avg",
         f"{pos['distance_from_ma_pct']:+.1f}%",
-        help="Current NAV vs. its own trailing moving average — not vs. any benchmark or fair value."
+        help="Current NAV vs. its own trailing moving average — not vs. any benchmark or fair value.",
     )
     z_display = f"{pos['distance_zscore']:+.2f}σ" if pd.notna(pos["distance_zscore"]) else "—"
     pc2.metric(
         "Statistical Z-Score", z_display,
-        help="How unusual today's distance-from-trend is, relative to the fund's own historical range of that same metric."
+        help="How unusual today's distance-from-trend is, relative to the fund's own historical range of that same metric.",
     )
-   
+
     cls = pos["classification"]
     st.markdown(badge(cls["label"], cls["tone"]), unsafe_allow_html=True)
     st.caption(
@@ -645,7 +1036,7 @@ else:
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=series["date"], y=series["dist_from_ma_pct"], mode="lines",
-        line=dict(color=ACCENT, width=1.5), name="Distance from MA (%)",
+        line=dict(color=ACCENT, width=1.6), name="Distance from MA (%)",
     ))
     if pd.notna(dist_std) and dist_std > 0:
         fig.add_hrect(
@@ -656,7 +1047,8 @@ else:
     fig.add_hline(y=0, line_dash="dash", line_color=MUTED)
     fig.add_trace(go.Scatter(
         x=[series["date"].iloc[-1]], y=[series["dist_from_ma_pct"].iloc[-1]],
-        mode="markers", marker=dict(color=TEXT, size=9), name="Today", showlegend=False,
+        mode="markers", marker=dict(color=TEXT, size=9, line=dict(color=ACCENT, width=2)),
+        name="Today", showlegend=False,
     ))
     fig.update_yaxes(title="Distance from Moving Avg (%)")
     st.plotly_chart(plotly_theme(fig, height=300), use_container_width=True)
@@ -666,11 +1058,11 @@ else:
         f"{dist_std:.1f}%. Readings far outside ±1–2σ have been statistically uncommon for this fund — "
         "whether that resolves via price or via time isn't something NAV history alone can tell you."
     )
-    
+
+
 # ----------------------------------------------------------------------
 # SECTION 5 — HISTORICAL DRAWDOWNS (visual + table)
 # ----------------------------------------------------------------------
-
 st.markdown('<div class="section-header">Historical Drawdowns</div>', unsafe_allow_html=True)
 
 dd_table = payload["drawdowns"]["top_table"].copy()
@@ -680,8 +1072,9 @@ dd_table_sorted = dd_table.sort_values("drawdown_pct", ascending=True).head(10)
 fig = go.Figure()
 fig.add_trace(go.Bar(
     x=dd_table_sorted["drawdown_pct"], y=dd_table_sorted["label"], orientation="h",
-    marker=dict(color=[NEGATIVE if s == "Ongoing" else "#6B84A8" for s in dd_table_sorted["status"]]),
+    marker=dict(color=[NEGATIVE if s == "Ongoing" else "#475569" for s in dd_table_sorted["status"]]),
     text=dd_table_sorted["drawdown_pct"].astype(str) + "%", textposition="outside",
+    textfont=dict(family="JetBrains Mono, sans-serif", size=11, color=TEXT),
 ))
 fig.update_layout(yaxis=dict(autorange="reversed"))
 fig.update_xaxes(title="Drawdown (%)")
@@ -695,13 +1088,15 @@ display_table = dd_table.drop(columns=["label"]).rename(columns={
 display_table["Recovery"] = display_table["Recovery"].fillna("—")
 st.dataframe(display_table, use_container_width=True, hide_index=True)
 
+
 # ----------------------------------------------------------------------
 # SECTION 7 — RISK METRICS (with plain-language interpretation)
 # ----------------------------------------------------------------------
-
 st.markdown('<div class="section-header">Risk Metrics</div>', unsafe_allow_html=True)
-st.markdown('<div class="section-sub">Each number paired with what it actually means for you as an investor</div>',
-            unsafe_allow_html=True)
+st.markdown(
+    '<div class="section-sub">Each number paired with what it actually means for you as an investor</div>',
+    unsafe_allow_html=True,
+)
 
 risk_cols = st.columns(5)
 for col, key_ in zip(risk_cols, ["volatility", "sortino", "calmar", "ulcer_index", "sharpe_approx"]):
@@ -712,26 +1107,33 @@ for col, key_ in zip(risk_cols, ["volatility", "sortino", "calmar", "ulcer_index
     with col:
         st.markdown(f"""
         <div class="risk-card">
-            <div style="color:{MUTED}; font-size:13px;">{info['label']}</div>
-            <div style="font-size:26px; font-weight:600; color:{TEXT}; margin:4px 0;">{display_val}</div>
+            <div style="color:{MUTED}; font-size:11.5px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em;">{info['label']}</div>
+            <div style="font-family:'JetBrains Mono', monospace; font-variant-numeric:tabular-nums; font-size:26px; font-weight:700; color:{TEXT}; margin:6px 0 8px 0;">{display_val}</div>
             {badge(cls['label'], cls['tone'])}
-            <div style="color:{MUTED}; font-size:12px; margin-top:6px;">{info['explainer']}</div>
+            <div style="color:{MUTED}; font-size:12px; line-height:1.45; margin-top:8px;">{info['explainer']}</div>
         </div>
         """, unsafe_allow_html=True)
+
+
 # ----------------------------------------------------------------------
 # SECTION 8 — SCENARIO ENGINE (dynamic)
 # ----------------------------------------------------------------------
-
 st.markdown('<div class="section-header">Scenario Engine — what-if analysis with respect to latest value</div>', unsafe_allow_html=True)
-st.markdown('<div class="section-sub">Entry points detected from the live data each run — not hardcoded dates</div>',
-            unsafe_allow_html=True)
+st.markdown(
+    '<div class="section-sub">Entry points detected from the live data each run — not hardcoded dates</div>',
+    unsafe_allow_html=True,
+)
 
 scenario_meta = {
     "invest_at_inception": ("Invested at Inception", "The earliest possible entry point."),
-    "invest_at_worst_possible_time": ("Invested at the Worst Possible Time",
-                                       "Entered right before the fund's deepest drawdown began."),
-    "invest_at_best_possible_time": ("Invested at the Best Possible Time",
-                                      "Entered at the single lowest NAV in the fund's history."),
+    "invest_at_worst_possible_time": (
+        "Invested at the Worst Possible Time",
+        "Entered right before the fund's deepest drawdown began.",
+    ),
+    "invest_at_best_possible_time": (
+        "Invested at the Best Possible Time",
+        "Entered at the single lowest NAV in the fund's history.",
+    ),
     "invested_3_years_ago": ("Invested 3 Years Ago", "A rolling trailing-window case, not a fixed date."),
 }
 
@@ -764,7 +1166,7 @@ if active_scenarios:
     fig.add_trace(go.Bar(
         x=labels, y=invested_vals,
         name="Invested (₹)",
-        marker_color=MUTED,
+        marker_color="#334155",
         hovertext=hover_texts,
         hoverinfo="text",
     ))
@@ -774,10 +1176,11 @@ if active_scenarios:
         marker_color=ACCENT,
         text=[rupee(v) for v in current_vals],
         textposition="outside",
+        textfont=dict(family="JetBrains Mono, sans-serif", size=11, color=TEXT),
         hovertext=hover_texts,
         hoverinfo="text",
     ))
-    fig.update_layout(barmode="group", yaxis_title="₹")
+    fig.update_layout(barmode="group", yaxis_title="₹", bargap=0.28)
     st.plotly_chart(plotly_theme(fig, height=420), use_container_width=True)
 else:
     st.info("No scenarios available for the current fund history.")
@@ -787,19 +1190,20 @@ if skipped:
     st.caption(f"Not shown (not applicable to current history): {', '.join(skipped)}")
 
 if len(active_scenarios) > 1:
-    dd_vals = {sc["max_drawdown_in_window_pct"] for sc in active_scenarios.values()
-               if sc["max_drawdown_in_window_pct"] is not None}
+    dd_vals = {
+        sc["max_drawdown_in_window_pct"] for sc in active_scenarios.values()
+        if sc["max_drawdown_in_window_pct"] is not None
+    }
     if len(dd_vals) == 1:
         st.caption(
             "Note: several scenarios show the same worst-drawdown figure because their holding "
             "periods all overlap the fund's one major drawdown episode to date."
         )
-        
-        
+
+
 # ----------------------------------------------------------------------
 # SECTION — LIVE CONSTITUENT WEIGHTS (NIFTY200 Momentum 30 only)
 # ----------------------------------------------------------------------
-
 if is_default_scheme:
     st.markdown('<div class="section-header">Index Constituents — Live Weightage</div>', unsafe_allow_html=True)
     st.markdown(
@@ -837,27 +1241,23 @@ if is_default_scheme:
     def _contrast_text(hex_color):
         r, g, b = _hex_to_rgb(hex_color)
         luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255
-        return "#0A0F1E" if luminance > 0.6 else "#F5F8FF"
+        return "#07090E" if luminance > 0.6 else "#F8FAFC"
 
     try:
         weights_df = load_index_weights().reset_index(drop=True)
         n_stocks = len(weights_df)
         weights_df["rank"] = weights_df.index + 1
 
-        # Single continuous gradient across ALL 30 stocks — brightest brand-accent
-        # for #1, fading through periwinkle and slate to the theme's own border
-        # colour by #30. Rank is legible from colour alone; every visual in this
-        # section (treemap, table bars, donut) reuses this exact mapping.
-        weights_df["color"] = _lerp_gradient([ACCENT, "#8FA8E8", MUTED, BORDER], n_stocks)
+        weights_df["color"] = _lerp_gradient([ACCENT, "#818CF8", MUTED, BORDER], n_stocks)
         weights_df["text_color"] = weights_df["color"].apply(_contrast_text)
 
-        BOLD_CUTOFF = min(5, n_stocks)  # top 5 get bolder, larger type — typographic hierarchy
+        BOLD_CUTOFF = min(5, n_stocks)
 
         top5 = weights_df.head(5)
         st.markdown(
             f'<div class="insight-box" style="margin-top:6px; font-size:15px;">'
             f"Top 5 holdings — <b>{', '.join(top5['company'].str.title())}</b> — account for "
-            f"<b style=\"color:{ACCENT}\">{top5['weight_pct'].sum():.1f}%</b> of the index."
+            f"<b style=\"color:{ACCENT_CYAN}\">{top5['weight_pct'].sum():.1f}%</b> of the index."
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -906,61 +1306,68 @@ if is_default_scheme:
             fig = plotly_theme(fig, height=500)
             fig.update_layout(
                 paper_bgcolor=CARD,
-                margin=dict(l=8, r=8, t=50, b=8),
-                hoverlabel=dict(bgcolor="#1B2540", bordercolor=ACCENT, font=dict(color=TEXT, size=13, family="Inter, sans-serif")),
+                margin=dict(l=8, r=8, t=44, b=8),
+                hoverlabel=dict(
+                    bgcolor=CARD_ELEVATED,
+                    bordercolor=ACCENT,
+                    font=dict(color=TEXT, size=13, family="JetBrains Mono, Inter, sans-serif"),
+                ),
             )
             st.plotly_chart(fig, use_container_width=True)
-          
+
         # ------------------------------------------------------------
         # TAB 2 — RANKED TABLE
         # ------------------------------------------------------------
         with tab_table:
-                    max_w = weights_df["weight_pct"].max()
-                    rows_html = ""
-                    for i, row in weights_df.iterrows():
-                        rank = i + 1
-                        pct_of_max = (row["weight_pct"] / max_w) * 100
-                        if rank <= 5:
-                            bar_color = POSITIVE
-                        elif rank <= 15:
-                            bar_color = ACCENT
-                        else:
-                            bar_color = MUTED
-                        rows_html += f"""
-                        <div style="display:flex; align-items:center; padding:7px 4px; border-bottom:1px solid {BORDER};"
-                             title="{row['company'].title()} — {row['weight_pct']:.2f}% of index (rank #{rank})">
-                            <div style="width:28px; color:{MUTED}; font-size:12px; flex-shrink:0;">#{rank}</div>
-                            <div style="width:230px; color:{TEXT}; font-size:13px; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                                {row['company'].title()}
-                            </div>
-                            <div style="flex-grow:1; background-color:{BORDER}; border-radius:4px; height:10px; margin:0 10px; position:relative;">
-                                <div style="width:{pct_of_max:.1f}%; background-color:{bar_color}; height:100%; border-radius:4px;"></div>
-                            </div>
-                            <div style="width:56px; text-align:right; color:{TEXT}; font-size:13px; font-weight:600; flex-shrink:0;">
-                                {row['weight_pct']:.2f}%
-                            </div>
-                        </div>
-                        """
-        
-                    st.markdown(
-                        f"""
-                        <div style="background-color:{CARD}; border:1px solid {BORDER}; border-radius:10px;
-                                    padding:8px 14px; max-height:560px; overflow-y:auto;">
-                            {rows_html}
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+            max_w = weights_df["weight_pct"].max()
+            rows_html = ""
+            for i, row in weights_df.iterrows():
+                rank = i + 1
+                pct_of_max = (row["weight_pct"] / max_w) * 100
+                if rank <= 5:
+                    bar_color = POSITIVE
+                elif rank <= 15:
+                    bar_color = ACCENT
+                else:
+                    bar_color = MUTED
+                rows_html += f"""
+                <div style="display:flex; align-items:center; padding:8px 6px; border-bottom:1px solid {BORDER};"
+                     title="{row['company'].title()} — {row['weight_pct']:.2f}% of index (rank #{rank})">
+                    <div style="width:34px; font-family:'JetBrains Mono', monospace; color:{MUTED}; font-size:12px; flex-shrink:0;">#{rank:02d}</div>
+                    <div style="width:230px; color:{TEXT}; font-size:13px; font-weight:500; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                        {row['company'].title()}
+                    </div>
+                    <div style="flex-grow:1; background-color:{BORDER}; border-radius:999px; height:8px; margin:0 12px; position:relative; overflow:hidden;">
+                        <div style="width:{pct_of_max:.1f}%; background-color:{bar_color}; height:100%; border-radius:999px;"></div>
+                    </div>
+                    <div style="width:62px; text-align:right; font-family:'JetBrains Mono', monospace; color:{TEXT}; font-size:13px; font-weight:600; flex-shrink:0;">
+                        {row['weight_pct']:.2f}%
+                    </div>
+                </div>
+                """
+
+            st.markdown(
+                f"""
+                <div style="background-color:{CARD}; border:1px solid {BORDER}; border-radius:14px;
+                            padding:10px 16px; max-height:560px; overflow-y:auto; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);">
+                    {rows_html}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
     except RuntimeError as exc:
         st.warning(f"Couldn't load live constituent weights: {exc}")
+
+
 # ----------------------------------------------------------------------
 # SECTION 9 — CUSTOM DATE-RANGE RETURN CALCULATOR
 # ----------------------------------------------------------------------
-
 st.markdown('<div class="section-header">Return Calculator — pick your own dates</div>', unsafe_allow_html=True)
-st.markdown('<div class="section-sub">Approximate Lumpsum or SIP returns for any window inside this fund\'s NAV history</div>',
-            unsafe_allow_html=True)
+st.markdown(
+    '<div class="section-sub">Approximate Lumpsum or SIP returns for any window inside this fund\'s NAV history</div>',
+    unsafe_allow_html=True,
+)
 
 calc_inception = h["inception_date"]
 calc_latest = h["as_of_date"]
@@ -1008,8 +1415,10 @@ else:
             st.caption(
                 f"Entry snapped to nearest available NAV date: **{calc_result['entry_date']}** "
                 f"@ ₹{calc_result['entry_nav']} · held **{calc_result['years_held']} yrs**"
-                + (f" · worst drawdown in window: **{calc_result['max_drawdown_in_window_pct']}%**"
-                   if calc_result["max_drawdown_in_window_pct"] is not None else "")
+                + (
+                    f" · worst drawdown in window: **{calc_result['max_drawdown_in_window_pct']}%**"
+                    if calc_result["max_drawdown_in_window_pct"] is not None else ""
+                )
             )
         else:
             k1, k2, k3, k4 = st.columns(4)
@@ -1028,23 +1437,23 @@ else:
         fig.add_trace(go.Scatter(
             x=vp["date"], y=vp["value"], mode="lines",
             line=dict(color=POSITIVE, width=2.5), fill="tozeroy",
-            fillcolor="rgba(41,204,122,0.08)", name="Portfolio Value",
+            fillcolor="rgba(16, 185, 129, 0.10)", name="Portfolio Value",
         ))
         fig.update_yaxes(title="Value (₹)")
         st.plotly_chart(plotly_theme(fig, height=320), use_container_width=True)
-        
+
+
 # ----------------------------------------------------------------------
 # FOOTER
 # ----------------------------------------------------------------------
- 
 st.divider()
 st.markdown(f"""
     **Base assumptions used throughout this dashboard**
-    - Scaled value rebased to **100** on **{h['inception_date']}** (first available NAV)
-    - Risk-free rate for Sortino/Sharpe: fixed **6.5%** (no live rf feed — approximate)
-    - SIP simulations use a fixed **₹10,000/month**
-    - All rolling/trailing windows are anchored to the latest data point ({h['as_of_date']}), recalculated on every run
-    - Data as loaded: **{len(df_raw)} rows**, {df_raw['date'].min().date()} → {df_raw['date'].max().date()}
+- Scaled value rebased to **100** on **{h['inception_date']}** (first available NAV)
+- Risk-free rate for Sortino/Sharpe: fixed **6.5%** (no live rf feed — approximate)
+- SIP simulations use a fixed **₹10,000/month**
+- All rolling/trailing windows are anchored to the latest data point ({h['as_of_date']}), recalculated on every run
+- Data as loaded: **{len(df_raw)} rows**, {df_raw['date'].min().date()} → {df_raw['date'].max().date()}
     """)
 
 st.markdown("##### Reference Fund")
@@ -1053,13 +1462,19 @@ st.caption(
     f"Analytics are based on the AMFI daily NAV history of {fund_display_name}."
 )
 
-st.caption(
-    f"FUND: {(m.get('scheme_name') or '—').upper()}  •  "
-    f"AMC: {(m.get('fund_house') or '—').upper()}  •  "
-    f"CATEGORY: {(m.get('scheme_category') or '—').upper()}  •  "
-    f"TYPE: {(m.get('scheme_type') or '—').upper()}  •  "
-    f"SCHEME CODE: {m.get('scheme_code') or SCHEME_CODE}  •  "
-    f"ISIN: {m.get('isin_growth') or '—'}"
+st.markdown(
+    f"""
+    <div style="background:{CARD}; border:1px solid {BORDER}; border-radius:10px; padding:10px 14px;
+                font-family:'JetBrains Mono', monospace; font-size:11.5px; color:{MUTED}; margin-bottom:14px;">
+        FUND: {(m.get('scheme_name') or '—').upper()} &nbsp;•&nbsp;
+        AMC: {(m.get('fund_house') or '—').upper()} &nbsp;•&nbsp;
+        CATEGORY: {(m.get('scheme_category') or '—').upper()} &nbsp;•&nbsp;
+        TYPE: {(m.get('scheme_type') or '—').upper()} &nbsp;•&nbsp;
+        SCHEME CODE: {m.get('scheme_code') or SCHEME_CODE} &nbsp;•&nbsp;
+        ISIN: {m.get('isin_growth') or '—'}
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 st.markdown("#### Continue the Research")
@@ -1085,16 +1500,14 @@ with st.container(border=True):
     
     🌐 [Portfolio]({PORTFOLIO_URL}) • 💻 [GitHub]({GITHUB_URL}) • 💼 [LinkedIn]({LINKEDIN_URL}) • 📖 [Substack]({SUBSTACK_URL}) • 📧 [Email Me]({EMAIL_URL})
     """)
-    
-    
-    
+
+
 # ----------------------------------------------------------------------
 # SECTION 10 — RAW DATA + BASE ASSUMPTIONS (minimal toggle)
 # ----------------------------------------------------------------------
- 
 with st.expander("📄 Show raw data"):
-  
     raw_view = df_raw.merge(payload["returns"]["scaled_series"], on="date")[["date", "nav", "scaled_value"]]
     raw_view = raw_view.sort_values("date", ascending=False).rename(
-        columns={"date": "Date", "nav": "NAV (₹)", "scaled_value": "Scaled Value (Base 100)"})
+        columns={"date": "Date", "nav": "NAV (₹)", "scaled_value": "Scaled Value (Base 100)"}
+    )
     st.dataframe(raw_view, use_container_width=True, hide_index=True)
